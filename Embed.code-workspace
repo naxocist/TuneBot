@@ -1,0 +1,20 @@
+{
+	"folders": [
+		{
+			"path": ".."
+		},
+		{
+			"name": "Embeded_final",
+			"path": "../../../../../OneDrive/Documents/PlatformIO/Projects/Embeded_final"
+		},
+		{
+			"name": "tunebot",
+			"path": "../tunebot"
+		},
+		{
+			"name": "gateway",
+			"path": "."
+		}
+	],
+	"settings": {}
+}
