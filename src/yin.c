@@ -2,6 +2,7 @@
 #include "yin.h"
 
 #define YIN_MAX_TAU 1024
+#define YIN_FALLBACK 0.35f   // deepest dip accepted when nothing goes under the threshold
 static float d[YIN_MAX_TAU + 2];
 
 float yin_detect(const float *x, int n, float fs, float fmin, float fmax,
@@ -37,6 +38,14 @@ float yin_detect(const float *x, int n, float fs, float fmin, float fmax,
             best = tau;
             break;
         }
+    }
+    // 3b) no dip under the threshold (weak or fast-decaying string): accept the deepest
+    //     dip in range if it is still clearly periodic
+    if (best < 0) {
+        int m = tau_min;
+        for (int tau = tau_min; tau <= tau_max; tau++)
+            if (d[tau] < d[m]) m = tau;
+        if (d[m] < YIN_FALLBACK) best = m;
     }
     if (best < 0) return -1.0f;
 
