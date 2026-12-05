@@ -1,8 +1,7 @@
 # TuneBot main component.
 #
 # The active application is chosen by the PlatformIO environment through
-# -DTUNEBOT_APP=<gateway|sensor-node> (set in platformio.ini). This keeps both
-# boards in one project without compiling two app_main() functions at once.
+# -DTUNEBOT_APP=<gateway|sensor-node> (set in platformio.ini).
 
 if(NOT DEFINED TUNEBOT_APP)
     set(TUNEBOT_APP "sensor-node")
@@ -12,9 +11,7 @@ endif()
 if(TUNEBOT_APP STREQUAL "gateway")
     if(NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/gateway/secrets.h")
         message(FATAL_ERROR
-            "Missing src/gateway/secrets.h. Copy src/gateway/secrets.example.h "
-            "to src/gateway/secrets.h and fill in your Wi-Fi, ThingSpeak and "
-            "Discord values.")
+            "Missing src/gateway/secrets.h")
     endif()
     set(tunebot_srcs
         "gateway/gateway.c")
