@@ -1,0 +1,8 @@
+# The gateway links Wi-Fi + mbedTLS + HTTP, which does not fit comfortably in
+# the default 1 MB single-app partition. Use the 1.5 MB "single app large"
+# layout; the ESP32 DevKit has 4 MB of flash.
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+# CONFIG_PARTITION_TABLE_SINGLE_APP is not set
+
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"

@@ -1,5 +1,5 @@
 // packet.h - one ESP-NOW packet per reading (Build Guide, "Message from node to gateway").
-// Keep this file identical in tunebot/src and gateway/src.
+// Shared by both apps; the sensor node and gateway must agree on this layout.
 #pragma once
 #include <stdint.h>
 
