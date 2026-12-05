@@ -39,7 +39,8 @@
 
 #define UPLOAD_PERIOD_MS   20000   /* ThingSpeak free plan: at most one update per 15 s */
 #define STAND_CM           20.0f   /* closer than this = guitar is on the stand */
-#define STAND_CONFIRM      3       /* readings in a row before the state flips */
+#define STAND_CONFIRM      5       /* readings in a row (~5 s) before the state flips */
+#define STAND_ANNOUNCE_MS  15000   /* state must hold this long before Discord hears about it */
 #define TEMP_ALERT_C       35.0f
 #define TEMP_CLEAR_C       33.0f
 
@@ -53,6 +54,8 @@ typedef struct {
     bool  on_stand;
 } reading_t;
 
+static volatile bool    s_on_stand = false;      /* debounced, written by sensor_task */
+static volatile int64_t s_stand_since = 0;       /* when s_on_stand last changed */
 static QueueHandle_t s_latest;   /* length 1, always the newest reading */
 static QueueHandle_t s_alerts;   /* char[160] messages for Discord */
 static QueueHandle_t s_packets;  /* tunebot_packet_t from the node */
@@ -195,8 +198,9 @@ static void sensor_task(void *arg)
 
     bool on_stand = false, temp_high = false;
     int streak = 0;
-    int64_t session_start = 0;
     int n = 0;
+    float hist[5] = {-1, -1, -1, -1, -1};
+    int hi = 0;
 
     while (1) {
         reading_t r = {0};
@@ -205,25 +209,22 @@ static void sensor_task(void *arg)
         r.dist_cm = ultrasonic_read_cm();
         adc_oneshot_read(adc, LDR_CHANNEL, &r.light);
 
-        /* guitar on stand, with a few readings of debounce */
-        bool near = (r.dist_cm >= 0 && r.dist_cm < STAND_CM);
+        /* guitar on stand: median of the last 5 distances, then STAND_CONFIRM readings in a row */
+        hist[hi] = r.dist_cm; hi = (hi + 1) % 5;
+        float sorted[5];
+        memcpy(sorted, hist, sizeof sorted);
+        for (int i = 1; i < 5; i++)
+            for (int j = i; j > 0 && sorted[j - 1] > sorted[j]; j--) {
+                float t = sorted[j]; sorted[j] = sorted[j - 1]; sorted[j - 1] = t;
+            }
+        float med = sorted[2];
+        bool near = (med >= 0 && med < STAND_CM);
         if (near != on_stand) {
             if (++streak >= STAND_CONFIRM) {
                 on_stand = near;
                 streak = 0;
-                if (on_stand) {
-                    if (session_start > 0) {
-                        int mins = (int)((esp_timer_get_time() - session_start) / 60000000LL);
-                        char m[96];
-                        snprintf(m, sizeof m, "Practice session ended: guitar back on the stand after %d min", mins);
-                        alert(m);
-                    } else {
-                        alert("Guitar is on the stand");
-                    }
-                } else {
-                    session_start = esp_timer_get_time();
-                    alert("Practice session started: guitar taken off the stand");
-                }
+                s_on_stand = on_stand;
+                s_stand_since = esp_timer_get_time();
             }
         } else {
             streak = 0;
@@ -258,8 +259,9 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        wifi_event_sta_disconnected_t *d = (wifi_event_sta_disconnected_t *)data;
         xEventGroupClearBits(s_net, NET_UP);
-        ESP_LOGW(TAG, "Wi-Fi lost, reconnecting...");
+        ESP_LOGW(TAG, "Wi-Fi lost (reason %d), reconnecting...", d->reason);
         esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = (ip_event_got_ip_t *)data;
@@ -292,6 +294,8 @@ static void wifi_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
     ESP_ERROR_CHECK(esp_wifi_start());
+    /* Power save makes the radio sleep between beacons and miss ESP-NOW packets. */
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
 }
 
 /* =============== ESP-NOW receive =============== */
@@ -383,6 +387,8 @@ static void cloud_task(void *arg)
     bool have_pkt = false;
     uint32_t expected_seq = 0, received = 0, lost = 0;
     int in_tune_string = -1;              /* string we already announced as in tune */
+    int announced_stand = -1;             /* -1 = nothing said yet */
+    int64_t session_start = 0, last_nopkt_log = 0;
 
     while (1) {
         char msg[160];
@@ -390,6 +396,8 @@ static void cloud_task(void *arg)
         while (xQueueReceive(s_packets, &pk, 0) == pdTRUE) {
             if (have_pkt && pk.seq > expected_seq) lost += pk.seq - expected_seq;
             expected_seq = pk.seq + 1;
+            if (!have_pkt)
+                ESP_LOGI(TAG, "first ESP-NOW packet from node %d (seq %lu)", pk.node_id, (unsigned long)pk.seq);
             received++;
             have_pkt = true;
             if (pk.state != ST_NO_SIGNAL) { last_pkt = pk; last_pkt_time = esp_timer_get_time(); }
@@ -411,6 +419,32 @@ static void cloud_task(void *arg)
             xEventGroupWaitBits(s_net, NET_UP, pdFALSE, pdTRUE, portMAX_DELAY);
             discord_post(msg);
         }
+        /* stand changes: only announce a state that has held for STAND_ANNOUNCE_MS,
+           so jitter and Wi-Fi outages never produce a burst of start/end messages */
+        bool st = s_on_stand;
+        if ((int)st != announced_stand &&
+            esp_timer_get_time() - s_stand_since > STAND_ANNOUNCE_MS * 1000LL &&
+            (xEventGroupGetBits(s_net) & NET_UP)) {
+            char m[96];
+            if (announced_stand == -1) {
+                snprintf(m, sizeof m, "Guitar is %s the stand", st ? "on" : "off");
+                if (!st) session_start = s_stand_since;
+            } else if (!st) {
+                session_start = s_stand_since;
+                snprintf(m, sizeof m, "Practice session started: guitar taken off the stand");
+            } else {
+                int mins = session_start ? (int)((s_stand_since - session_start) / 60000000LL) : 0;
+                snprintf(m, sizeof m, "Practice session ended: guitar back on the stand after %d min", mins);
+            }
+            announced_stand = st;
+            discord_post(m);
+        }
+
+        if (!have_pkt && esp_timer_get_time() - last_nopkt_log > 10000000LL) {
+            ESP_LOGW(TAG, "no ESP-NOW packets from the node yet (gateway channel must equal ESPNOW_CHANNEL on the node)");
+            last_nopkt_log = esp_timer_get_time();
+        }
+
         reading_t r;
         if (esp_timer_get_time() - last_upload >= UPLOAD_PERIOD_MS * 1000LL &&
             (xEventGroupGetBits(s_net) & NET_UP) &&
