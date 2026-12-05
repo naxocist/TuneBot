@@ -14,12 +14,18 @@ if(TUNEBOT_APP STREQUAL "gateway")
             "Missing src/gateway/secrets.h")
     endif()
     set(tunebot_srcs
-        "gateway/gateway.c")
+        "gateway/main.c"
+        "gateway/room_sensors.c"
+        "gateway/ds18b20.c"
+        "gateway/stand.c"
+        "gateway/network.c"
+        "gateway/cloud.c"
+        "gateway/ota.c")
     set(tunebot_include_dirs
         "." "shared" "gateway")
     set(tunebot_requires
         driver esp_adc esp_timer esp_wifi esp_netif esp_event nvs_flash
-        esp_http_client mbedtls)
+        esp_http_client esp_http_server app_update esp_app_format mbedtls)
 elseif(TUNEBOT_APP STREQUAL "sensor-node")
     set(tunebot_srcs
         "sensor-node/main.c"
