@@ -33,6 +33,7 @@ elseif(TUNEBOT_APP STREQUAL "sensor-node")
         "sensor-node/yin.c"
         "sensor-node/tuning.c"
         "sensor-node/mpu6050.c"
+        "sensor-node/panel.c"
         "sensor-node/espnow_link.c")
     set(tunebot_include_dirs
         "." "shared" "sensor-node")

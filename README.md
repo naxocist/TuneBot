@@ -31,8 +31,37 @@ Each environment compiles exactly one app: `platformio.ini` passes
 
 | Part                  | Pins                  | Used for                     |
 | --------------------- | --------------------- | ---------------------------- |
-| Analog microphone     | GPIO34 (ADC1 ch 6)    | String sound                 |
+| Piezo + LM324N preamp | GPIO34 (ADC1 ch 6)    | String sound                 |
 | MPU6050 (I2C, 0x68)   | SDA GPIO21, SCL GPIO22| Is the guitar being moved?   |
+| KY-040 rotary knob    | CLK 32, DT 33, SW 27  | UI input (read, not used yet)|
+| KY-004 button         | GPIO13                | UI input (read, not used yet)|
+| KY-016 RGB LED        | R 4, G 16, B 17       | UI output (held off for now) |
+| KY-012 active buzzer  | GPIO23                | UI output (held off for now) |
+| TB6612FNG motor driver| PWMA 25, AIN1 26, AIN2 14 | N20 motor (held off for now) |
+| N20 encoder           | C1 35, C2 36          | Motor position (counted)     |
+
+`panel.c` owns the UI, motor and encoder pins. At boot it drives every output
+low, so the motor cannot twitch. It counts knob clicks and encoder edges in
+GPIO interrupts.
+
+### Status print
+
+Once a second, `status_task` prints the state of every part to the serial monitor:
+
+```
+---- node status  t=42s ----
+mic      avg 1342 (expect 1300-1400)  rms   4.1  floor   3.2  pluck no    9.8 frames/s  dropped 0
+pitch     110.02 Hz  A2   +0.3 cents  IN TUNE  2.4 s ago
+motion   MPU6050 ok    accel +0.01 +0.02 +1.00 g  gyro   +0.3   -0.1   +0.2 dps  moving no
+knob     steps +3  pressed no     button up
+encoder  count +0  C1 1  C2 1
+outputs  RGB off/off/off  buzzer off  motor PWMA 0 AIN1 0 AIN2 0
+radio    ESP-NOW ch 6  sent 42  failed 0
+```
+
+The tasks write what they see into a shared `node_status_t`, protected by a
+spinlock. The status task (lowest priority, core 0) copies it once a second and
+prints the copy, so printing never slows the audio path.
 
 ### Pipeline
 
@@ -82,6 +111,7 @@ Each environment compiles exactly one app: `platformio.ini` passes
 | `tuner`  | 1    | 5        | Filter + YIN                           |
 | `motion` | 0    | 4        | 50 Hz IMU polling                      |
 | `radio`  | 0    | 3        | Shares core 0 with the Wi-Fi stack     |
+| `status` | 0    | 1        | Prints the status block once a second  |
 
 The node never joins Wi-Fi: it starts the radio in station mode, fixes it to
 `ESPNOW_CHANNEL` and only sends ESP-NOW broadcasts.

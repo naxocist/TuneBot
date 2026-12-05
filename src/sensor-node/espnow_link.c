@@ -42,10 +42,21 @@ void espnow_link_init(void)
     ESP_ERROR_CHECK(esp_now_add_peer(&everyone));
 }
 
+static volatile uint32_t sent_count, failed_count;
+
 void espnow_link_send(tunebot_packet_t *packet)
 {
     static uint32_t seq = 0;
     packet->node_id = NODE_ID;
     packet->seq = seq++;
-    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_now_send(BROADCAST, (const uint8_t *)packet, sizeof *packet));
+    if (ESP_ERROR_CHECK_WITHOUT_ABORT(esp_now_send(BROADCAST, (const uint8_t *)packet, sizeof *packet)) == ESP_OK)
+        sent_count++;
+    else
+        failed_count++;
+}
+
+void espnow_link_counts(uint32_t *sent, uint32_t *failed)
+{
+    *sent = sent_count;
+    *failed = failed_count;
 }

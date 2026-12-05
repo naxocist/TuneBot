@@ -6,3 +6,4 @@
 
 void espnow_link_init(void);
 void espnow_link_send(tunebot_packet_t *packet);
+void espnow_link_counts(uint32_t *sent, uint32_t *failed);
