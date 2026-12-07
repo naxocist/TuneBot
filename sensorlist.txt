@@ -1,28 +1,25 @@
-Here's the TuneBot BOM, based on the current wiring plan.
+# SENSOR NODE
+Sensor 2 อย่าง
+- Piezo disc contact pickup
+- MPU6050 (GY-521): Motion Sensor 6 axis
+อุปกรณ์เพิ่มเติม
+- LM324N: Quad Op-Amp
+- Push button
+- KY-016: Common-cathode RGB LED
+- KY-012: Active buzzer
 
-**Sensors**
-| # | Part (model) | Board | Pins | Purpose |
-|---|---|---|---|---|
-| 1 | Piezo disc contact pickup + LM324N op-amp preamp (gain 21, 1.1 V bias) | Node | GPIO34 (ADC) | Picks up string vibration for pitch detection |
-| 2 | MPU6050 (GY-521) 6-axis IMU | Node | I2C SDA 21, SCL 22 | Detects guitar motion/tilt |
-| 3 | N20 Hall quadrature encoder (on the N20 motor) | Node | GPIO35/36, 10k pull-ups | Measures tuning-peg rotation |
-| 4 | DS18B20 temperature (KY-001) | Gateway | GPIO4 | Room temperature |
-| 5 | HC-SR04 ultrasonic distance | Gateway | TRIG 18, ECHO 19 (1k/2k divider) | Presence/distance |
-| 6 | KY-018 LDR light sensor | Gateway | GPIO34 (ADC) | Ambient light |
 
-**Actuators**
-| # | Part (model) | Board | Pins | Purpose |
-|---|---|---|---|---|
-| 1 | N20 micro gear motor with encoder | Node | via driver | Turns the tuning peg |
-| 2 | TB6612FNG motor driver (needs replacing) | Node | PWMA 25, AIN1 26, AIN2 14, STBY to 3V3 | Drives the N20 |
-| 3 | Common-cathode RGB LED | Node | R 4, G 16, B 17 | Flat / in tune / sharp |
-| 4 | Active buzzer | Node | GPIO23 | Beeps when in tune |
+# GATEWAY
+Sensor 3 อย่าง
+- DS18B20 (KY-001): Temperature Sensor
+- HC-SR04: Ultrasonic
+- KY-018 (LDR): Photoresistor
 
-**Input / UI**
-KY-040 rotary encoder (CLK 32, DT 33, SW 27) and a push button (GPIO13, active-low).
+ESP32 DOIT DevKit V1 (×2)
 
-**Controllers and power**
-Two ESP32 DOIT DevKit V1 boards (node and gateway, linked by ESP-NOW). Power runs from a 3.7 V LiPo to a TP4056 charger/protection board to an MT3608 boost converter at about 5.2 V, which feeds VM.
-
-**Passives**
-LM324N preamp resistors (20k/10k bias divider, gain resistors), 1k + 100 nF RC filter on GPIO34, 1 MΩ on piezo Node A, 10k pull-ups ×2 on the encoder, 1k + 2k divider on the HC-SR04 echo, and an optional 10k pull-down on PWMA.
+ไม่ได้ใช้แล้ว
+N20 micro gear motor
+TB6612FNG
+LiPo Battery
+TP4056
+MT3608
