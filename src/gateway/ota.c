@@ -48,7 +48,7 @@ static esp_err_t handle_update(httpd_req_t *req)
     if (esp_ota_begin(spare, req->content_len, &ota) != ESP_OK)
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "cannot start update");
 
-    ESP_LOGI(TAG, "receiving %d bytes into %s", req->content_len, spare->label);
+    ESP_LOGI(TAG, "receiving firmware update, %d bytes, into partition %s", req->content_len, spare->label);
     if (!receive_image(req, ota))
     {
         esp_ota_abort(ota);
@@ -58,7 +58,7 @@ static esp_err_t handle_update(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "not a valid firmware image");
 
     httpd_resp_sendstr(req, "updated, rebooting\n");
-    ESP_LOGI(TAG, "update written to %s, rebooting", spare->label);
+    ESP_LOGI(TAG, "firmware update written to partition %s, rebooting", spare->label);
     vTaskDelay(pdMS_TO_TICKS(REBOOT_DELAY_MS));
     esp_restart();
     return ESP_OK;
@@ -72,7 +72,7 @@ void ota_server_start(void)
 
     httpd_uri_t update = {.uri = "/update", .method = HTTP_POST, .handler = handle_update};
     ESP_ERROR_CHECK(httpd_register_uri_handler(server, &update));
-    ESP_LOGI(TAG, "running %s from %s; send updates to http://<gateway-ip>/update", firmware_version(),
+    ESP_LOGI(TAG, "firmware %s running from partition %s, send updates to http://<gateway-ip>/update", firmware_version(),
              esp_ota_get_running_partition()->label);
 }
 

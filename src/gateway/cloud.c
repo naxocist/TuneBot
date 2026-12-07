@@ -82,9 +82,9 @@ void thingspeak_upload(const room_t *room, const tunebot_packet_t *tuning)
     int status = https_request(url, NULL, entry_id, sizeof entry_id);
     bool accepted = status == 200 && strcmp(entry_id, "0") != 0;
     if (accepted)
-        ESP_LOGI(TAG, "ThingSpeak entry #%s", entry_id);
+        ESP_LOGI(TAG, "ThingSpeak entry %s saved", entry_id);
     else
-        ESP_LOGE(TAG, "ThingSpeak rejected the update (HTTP %d): check the Write API Key", status);
+        ESP_LOGE(TAG, "ThingSpeak rejected the update (HTTP status %d), check the Write API key", status);
 }
 
 void discord_post(const char *message)
@@ -95,7 +95,7 @@ void discord_post(const char *message)
     char reply[64];
     int status = https_request(DISCORD_WEBHOOK_URL, json, reply, sizeof reply);
     if (status == 200 || status == 204)
-        ESP_LOGI(TAG, "Discord: %s", message);
+        ESP_LOGI(TAG, "Discord message sent");
     else
-        ESP_LOGE(TAG, "Discord failed (HTTP %d): check the webhook URL", status);
+        ESP_LOGE(TAG, "Discord failed (HTTP status %d), check the webhook URL", status);
 }

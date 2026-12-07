@@ -53,11 +53,11 @@ static int read_bit(void)
 {
     portENTER_CRITICAL(&bit_timing);
     gpio_set_level(PIN, 0);
-    esp_rom_delay_us(6);
+    esp_rom_delay_us(3);
     gpio_set_level(PIN, 1);
-    esp_rom_delay_us(9);
-    int bit = gpio_get_level(PIN);
-    esp_rom_delay_us(55);
+    esp_rom_delay_us(10);
+    int bit = gpio_get_level(PIN); // sample before 15 us
+    esp_rom_delay_us(57);
     portEXIT_CRITICAL(&bit_timing);
     return bit;
 }

@@ -24,7 +24,7 @@ if(TUNEBOT_APP STREQUAL "gateway")
     set(tunebot_include_dirs
         "." "shared" "gateway")
     set(tunebot_requires
-        driver esp_adc esp_timer esp_wifi esp_netif esp_event nvs_flash
+        driver esp_driver_gpio esp_adc esp_timer esp_wifi esp_netif esp_event nvs_flash
         esp_http_client esp_http_server app_update esp_app_format mbedtls)
 elseif(TUNEBOT_APP STREQUAL "sensor-node")
     set(tunebot_srcs
@@ -38,7 +38,7 @@ elseif(TUNEBOT_APP STREQUAL "sensor-node")
     set(tunebot_include_dirs
         "." "shared" "sensor-node")
     set(tunebot_requires
-        driver esp_adc esp_timer esp_wifi esp_netif esp_event nvs_flash)
+        driver esp_driver_gpio esp_driver_ledc esp_adc esp_timer esp_wifi esp_netif esp_event nvs_flash)
 else()
     message(FATAL_ERROR
         "Unknown TUNEBOT_APP='${TUNEBOT_APP}' (expected 'gateway' or 'sensor-node')")

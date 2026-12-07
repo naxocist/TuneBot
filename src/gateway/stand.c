@@ -11,6 +11,7 @@ static float recent[WINDOW] = {-1, -1, -1, -1, -1};
 static int next_slot;
 static bool on_stand = true;
 static int64_t disagreeing_since;
+static int samples;
 
 static int compare_floats(const void *a, const void *b)
 {
@@ -35,6 +36,13 @@ stand_change_t stand_update(float distance_cm)
     bool near = distance >= 0 && distance < ON_STAND_BELOW_CM;
     int64_t now = esp_timer_get_time();
 
+    if (samples < WINDOW) // first full window sets the state without an alert
+    {
+        samples++;
+        on_stand = near;
+        disagreeing_since = now;
+        return STAND_UNCHANGED;
+    }
     if (near == on_stand)
     {
         disagreeing_since = now;

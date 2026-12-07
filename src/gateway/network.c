@@ -26,7 +26,7 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
     else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED)
     {
         xEventGroupClearBits(network_events, ONLINE);
-        ESP_LOGW(TAG, "Wi-Fi lost, reconnecting...");
+        ESP_LOGW(TAG, "Wi-Fi lost, reconnecting");
         esp_wifi_connect();
     }
     else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP)
@@ -35,7 +35,7 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
         wifi_second_chan_t unused;
         esp_wifi_get_channel(&channel, &unused);
         ip_event_got_ip_t *got_ip = data;
-        ESP_LOGI(TAG, "Wi-Fi up, IP " IPSTR ", channel %d (set the node's ESPNOW_CHANNEL to this)",
+        ESP_LOGI(TAG, "Wi-Fi connected, IP " IPSTR ", channel %d (set the node's ESPNOW_CHANNEL to this)",
                  IP2STR(&got_ip->ip_info.ip), channel);
         xEventGroupSetBits(network_events, ONLINE);
     }

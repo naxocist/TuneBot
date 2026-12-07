@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdarg.h>
+#include <math.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -102,6 +103,15 @@ static void check_stand(const room_t *room)
     }
 }
 
+static const char *tuning_words(const tunebot_packet_t *p, char *text, size_t size)
+{
+    if (p->state == ST_IN_TUNE)
+        snprintf(text, size, "in tune (%+.1f cents)", p->cents);
+    else
+        snprintf(text, size, "%.1f cents %s", fabsf(p->cents), p->cents < 0 ? "flat" : "sharp");
+    return text;
+}
+
 static void sensor_task(void *arg)
 {
     while (1)
@@ -112,8 +122,13 @@ static void sensor_task(void *arg)
         check_stand(&room);
         room.on_stand = guitar_on_stand();
 
-        printf("temp %.2f C%s  distance %.1f cm  light %d  stand %s\n", room.temp_c, room.temp_ok ? "" : " (ERR)",
-               room.distance_cm, room.light, room.on_stand ? "YES" : "no");
+        char temperature[32] = "temperature read error", distance[32] = "distance out of range";
+        if (room.temp_ok)
+            snprintf(temperature, sizeof temperature, "temperature %.1f C", room.temp_c);
+        if (room.distance_cm >= 0)
+            snprintf(distance, sizeof distance, "distance %.1f cm", room.distance_cm);
+        printf("[room]   %s | %s | light level %d (raw ADC) | guitar %s\n", temperature, distance, room.light,
+               room.on_stand ? "on stand" : "off stand");
         xQueueOverwrite(latest_room, &room);
         vTaskDelay(pdMS_TO_TICKS(SENSOR_PAUSE_MS));
     }
@@ -141,7 +156,8 @@ static void tuning_task(void *arg)
         tunebot_packet_t packet;
         if (xQueueReceive(packet_queue, &packet, pdMS_TO_TICKS(NODE_SILENCE_MS)) != pdTRUE)
         {
-            ESP_LOGW(TAG, "no packets from the node: its ESPNOW_CHANNEL must match the gateway's Wi-Fi channel");
+            ESP_LOGW(TAG, "no packets from the node for %d s, check that ESPNOW_CHANNEL matches the Wi-Fi channel",
+                     NODE_SILENCE_MS / 1000);
             continue;
         }
 
@@ -154,9 +170,10 @@ static void tuning_task(void *arg)
         if (packet.state == ST_NO_SIGNAL || packet.string_index >= NUM_STRINGS)
             continue;
 
-        printf("node %d: %s %.2f Hz %+.1f cents%s  (delivered %lu / %lu)\n", packet.node_id,
-               STRING_NAME[packet.string_index], packet.hz, packet.cents, packet.moving ? " moving" : "",
-               (unsigned long)received, (unsigned long)(received + lost));
+        char state[32];
+        printf("[node %d] string %s, %.2f Hz, %s%s | packets received %lu of %lu\n", packet.node_id,
+               STRING_NAME[packet.string_index], packet.hz, tuning_words(&packet, state, sizeof state),
+               packet.moving ? ", guitar moving" : "", (unsigned long)received, (unsigned long)(received + lost));
         xQueueOverwrite(latest_tuning, &packet);
         announce_in_tune(&packet);
     }
@@ -192,7 +209,12 @@ static void upload_task(void *arg)
 
 void app_main(void)
 {
-    printf("\nTuneBot Gateway\n");
+    esp_log_level_set("*", ESP_LOG_WARN);
+    esp_log_level_set("gateway", ESP_LOG_INFO);
+    esp_log_level_set("network", ESP_LOG_INFO);
+    esp_log_level_set("cloud", ESP_LOG_INFO);
+    esp_log_level_set("ota", ESP_LOG_INFO);
+    printf("\n[boot]   TuneBot gateway\n");
 
     latest_room = xQueueCreate(1, sizeof(room_t));
     latest_tuning = xQueueCreate(1, sizeof(tunebot_packet_t));
