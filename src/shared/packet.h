@@ -15,4 +15,12 @@ typedef struct __attribute__((packed)) {
 
 _Static_assert(sizeof(tunebot_packet_t) == 16, "packet must stay 16 bytes");
 
+// Gateway -> node reply: "packet seq from node_id arrived". Retries reuse the same seq.
+typedef struct __attribute__((packed)) {
+    uint8_t  node_id;
+    uint32_t seq;
+} tunebot_ack_t;
+
+_Static_assert(sizeof(tunebot_ack_t) != sizeof(tunebot_packet_t), "lengths tell the two messages apart");
+
 enum { ST_NO_SIGNAL = 0, ST_FLAT = 1, ST_SHARP = 2, ST_IN_TUNE = 3 };

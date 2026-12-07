@@ -139,8 +139,8 @@ static float frame_average(const uint16_t *samples)
 
 static tunebot_packet_t reading_for(float hz)
 {
-    int string = nearest_string(hz);
-    float cents = cents_off(hz, GUITAR_STRINGS[string].freq);
+    float cents;
+    int string = nearest_string(hz, &cents);
     return (tunebot_packet_t){
         .string_index = string,
         .state = tuning_state(cents),
@@ -435,8 +435,8 @@ static void print_status(const node_status_t *s, float frames_per_s, bool moving
 {
     panel_inputs_t in;
     panel_read_inputs(&in);
-    uint32_t sent, failed;
-    espnow_link_counts(&sent, &failed);
+    uint32_t sent, retried, failed;
+    espnow_link_counts(&sent, &retried, &failed);
 
     char dropped[32] = "";
     char mode_text[16];
@@ -447,10 +447,10 @@ static void print_status(const node_status_t *s, float frames_per_s, bool moving
 
     printf("[status] uptime %.0f s | piezo level %.0f (raw ADC, expect 1300-1400), signal %.1f, noise floor %.1f, "
            "%.1f frames/s%s | motion sensor %s, guitar %s (peak rotation %.1f degrees/s, peak acceleration change %.3f g) | mode %s | btn %s | "
-           "ESP-NOW sent %lu, failed %lu\n",
+           "packets sent %lu, retried %lu, failed %lu\n",
            esp_timer_get_time() / US_PER_SECOND, s->piezo_avg, s->piezo_rms, s->noise_floor, frames_per_s, dropped, motion,
            moving ? "moving" : "still", s->rotation_peak_dps, s->accel_change_peak_g, mode_words(tune_mode, mode_text, sizeof mode_text), in.button_pressed ? "pressed" : "released",
-           (unsigned long)sent, (unsigned long)failed);
+           (unsigned long)sent, (unsigned long)retried, (unsigned long)failed);
 }
 
 static void status_task(void *arg)

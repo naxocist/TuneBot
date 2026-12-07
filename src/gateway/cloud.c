@@ -1,12 +1,15 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include "esp_timer.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "secrets.h"
 #include "cloud.h"
 
-#define THINGSPEAK_URL "https://api.thingspeak.com/update"
+#define THINGSPEAK_BULK_URL "https://api.thingspeak.com/channels/" THINGSPEAK_CHANNEL_ID "/bulk_update.json"
 #define FIELD_TEMP "field1"
 #define FIELD_DISTANCE "field2"
 #define FIELD_LIGHT "field3"
@@ -18,6 +21,8 @@
 
 #define HTTP_TIMEOUT_MS 8000
 #define REQUEST_FAILED -1
+#define BYTES_PER_READING 300
+#define US_PER_SECOND 1000000LL
 
 static const char *TAG = "cloud";
 
@@ -65,28 +70,54 @@ static int https_request(const char *url, const char *json, char *reply_text, si
     return err == ESP_OK ? status : REQUEST_FAILED;
 }
 
-void thingspeak_upload(const room_t *room, const tunebot_packet_t *tuning)
+static int reading_json(char *out, size_t size, const reading_t *r, time_t now, int64_t now_us)
 {
-    char url[320];
-    int len = snprintf(url, sizeof url,
-                       THINGSPEAK_URL "?api_key=%s&" FIELD_DISTANCE "=%.1f&" FIELD_ON_STAND "=%d",
-                       THINGSPEAK_WRITE_KEY, room->distance_cm, room->on_stand);
-    if (room->light >= 0)
-        len += snprintf(url + len, sizeof url - len, "&" FIELD_LIGHT "=%.3f", room->light); // 0.000 dark .. 1.000 bright
-    if (room->temp_ok)
-        len += snprintf(url + len, sizeof url - len, "&" FIELD_TEMP "=%.2f", room->temp_c);
-    if (tuning)
-        snprintf(url + len, sizeof url - len,
-                 "&" FIELD_HZ "=%.2f&" FIELD_CENTS "=%.1f&" FIELD_STRING "=%d&" FIELD_MOVING "=%d&status=node_%d",
-                 tuning->hz, tuning->cents, tuning->string_index, tuning->moving, tuning->node_id); // status names the sending node for the dashboard
+    time_t taken = now - (time_t)((now_us - r->taken_us) / US_PER_SECOND);
+    struct tm utc;
+    gmtime_r(&taken, &utc);
+    char created_at[32];
+    strftime(created_at, sizeof created_at, "%Y-%m-%dT%H:%M:%SZ", &utc);
 
-    char entry_id[16];
-    int status = https_request(url, NULL, entry_id, sizeof entry_id);
-    bool accepted = status == 200 && strcmp(entry_id, "0") != 0;
-    if (accepted)
-        ESP_LOGI(TAG, "ThingSpeak entry %s saved", entry_id);
-    else
-        ESP_LOGE(TAG, "ThingSpeak rejected the update (HTTP status %d), check the Write API key", status);
+    int len = snprintf(out, size, "{\"created_at\":\"%s\",\"" FIELD_DISTANCE "\":%.1f,\"" FIELD_ON_STAND "\":%d",
+                       created_at, r->room.distance_cm, r->room.on_stand);
+    if (r->room.light >= 0)
+        len += snprintf(out + len, size - len, ",\"" FIELD_LIGHT "\":%.3f", r->room.light); // 0.000 dark .. 1.000 bright
+    if (r->room.temp_ok)
+        len += snprintf(out + len, size - len, ",\"" FIELD_TEMP "\":%.2f", r->room.temp_c);
+    if (r->has_tuning)
+        len += snprintf(out + len, size - len,
+                        ",\"" FIELD_HZ "\":%.2f,\"" FIELD_CENTS "\":%.1f,\"" FIELD_STRING "\":%d,\"" FIELD_MOVING "\":%d,\"status\":\"node_%d\"",
+                        r->tuning.hz, r->tuning.cents, r->tuning.string_index, r->tuning.moving, r->tuning.node_id); // status names the sending node for the dashboard
+    len += snprintf(out + len, size - len, "}");
+    return len;
+}
+
+// One bulk_update request carries every reading with the time it was taken, so a backlog keeps its real times.
+bool thingspeak_bulk_upload(const reading_t *readings, int count)
+{
+    size_t size = 96 + (size_t)count * BYTES_PER_READING;
+    char *json = malloc(size);
+    if (!json)
+        return false;
+
+    time_t now = time(NULL);
+    int64_t now_us = esp_timer_get_time();
+    int len = snprintf(json, size, "{\"write_api_key\":\"%s\",\"updates\":[", THINGSPEAK_WRITE_KEY);
+    for (int i = 0; i < count; i++)
+    {
+        if (i > 0)
+            json[len++] = ',';
+        len += reading_json(json + len, size - len, &readings[i], now, now_us);
+    }
+    snprintf(json + len, size - len, "]}");
+
+    char reply[64];
+    int status = https_request(THINGSPEAK_BULK_URL, json, reply, sizeof reply);
+    free(json);
+    bool accepted = (status == 200 || status == 202) && strstr(reply, "true") != NULL;
+    if (!accepted)
+        ESP_LOGE(TAG, "ThingSpeak did not accept the upload (HTTP status %d), readings stay in the buffer", status);
+    return accepted;
 }
 
 void discord_post(const char *message)

@@ -16,5 +16,5 @@ typedef struct
 extern const guitar_string_t GUITAR_STRINGS[NUM_STRINGS];
 
 float cents_off(float freq, float ref); // + sharp, - flat
-int nearest_string(float freq);
+int nearest_string(float freq, float *cents); // octave errors folded; cents = offset from that string
 float nearest_note(float freq, char *name, int size);

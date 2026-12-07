@@ -19,13 +19,14 @@ if(TUNEBOT_APP STREQUAL "gateway")
         "gateway/ds18b20.c"
         "gateway/stand.c"
         "gateway/network.c"
+        "gateway/backlog.c"
         "gateway/cloud.c"
         "gateway/ota.c")
     set(tunebot_include_dirs
         "." "shared" "gateway")
     set(tunebot_requires
         driver esp_driver_gpio esp_adc esp_timer esp_wifi esp_netif esp_event nvs_flash
-        esp_http_client esp_http_server app_update esp_app_format mbedtls)
+        esp_http_client esp_http_server app_update esp_app_format mbedtls lwip)
 elseif(TUNEBOT_APP STREQUAL "sensor-node")
     set(tunebot_srcs
         "sensor-node/main.c"

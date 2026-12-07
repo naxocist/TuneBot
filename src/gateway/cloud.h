@@ -1,6 +1,6 @@
 #pragma once
-#include "packet.h"
-#include "room_sensors.h"
+#include <stdbool.h>
+#include "backlog.h"
 
-void thingspeak_upload(const room_t *room, const tunebot_packet_t *tuning); // tuning may be NULL
+bool thingspeak_bulk_upload(const reading_t *readings, int count); // true only when ThingSpeak confirmed all of them
 void discord_post(const char *message);

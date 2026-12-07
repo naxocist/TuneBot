@@ -18,13 +18,40 @@ float cents_off(float freq, float ref)
     return 1200.0f * log2f(freq / ref);
 }
 
-int nearest_string(float freq)
+static int closest_string(float freq, float *cents)
 {
     int nearest = 0;
     for (int i = 1; i < NUM_STRINGS; i++)
         if (fabsf(cents_off(freq, GUITAR_STRINGS[i].freq)) < fabsf(cents_off(freq, GUITAR_STRINGS[nearest].freq)))
             nearest = i;
+    *cents = cents_off(freq, GUITAR_STRINGS[nearest].freq);
     return nearest;
+}
+
+// The pitch detector sometimes locks onto the 2nd harmonic (A2 heard as 220 Hz) or half the
+// pitch. 220 Hz sits between G3 and B3, so without this A2 was reported as G3/B3 at about
+// +-190 cents. If the pitch is far from every string but half or double of it is close to one,
+// use that octave instead.
+#define OCTAVE_FOLD_LIMIT 50.0f  // cents: an octave-shifted match must be this close
+#define FAR_FROM_STRING 100.0f   // cents: only try other octaves when the direct match is this bad
+
+int nearest_string(float freq, float *cents)
+{
+    int best = closest_string(freq, cents);
+    if (fabsf(*cents) < FAR_FROM_STRING)
+        return best;
+    const float octaves[] = {0.5f, 2.0f};
+    for (int k = 0; k < 2; k++)
+    {
+        float c;
+        int s = closest_string(freq * octaves[k], &c);
+        if (fabsf(c) < OCTAVE_FOLD_LIMIT)
+        {
+            *cents = c;
+            return s;
+        }
+    }
+    return best;
 }
 
 float nearest_note(float freq, char *name, int size)

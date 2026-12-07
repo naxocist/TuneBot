@@ -10,6 +10,7 @@
 #include "room_sensors.h"
 #include "stand.h"
 #include "network.h"
+#include "backlog.h"
 #include "cloud.h"
 #include "ota.h"
 
@@ -35,6 +36,8 @@ enum
 
 #define SENSOR_PAUSE_MS 250
 #define UPLOAD_PERIOD_MS 20000 // ThingSpeak free plan: at most one update per 15 s
+#define UPLOAD_BATCH 50        // readings per bulk upload, so a full backlog drains in 4 uploads
+#define MAX_NODES 8
 #define NODE_SILENCE_MS 10000
 #define TEMP_ALERT_C 35.0f
 #define TEMP_CLEAR_C 33.0f
@@ -150,32 +153,61 @@ static void announce_in_tune(const tunebot_packet_t *reading)
     }
 }
 
+typedef struct
+{
+    bool seen;
+    uint32_t last_seq, received, lost, duplicates;
+} node_link_t;
+
+// Counts one packet for its node. Returns false for a retry of a packet that already arrived.
+static bool count_packet(node_link_t *link, const tunebot_packet_t *packet)
+{
+    if (link->seen && packet->seq == link->last_seq)
+    {
+        link->duplicates++;
+        return false;
+    }
+    if (!link->seen)
+        ESP_LOGI(TAG, "node %d connected", packet->node_id);
+    else if (packet->seq < link->last_seq)
+        ESP_LOGI(TAG, "node %d restarted", packet->node_id);
+    else
+        link->lost += packet->seq - link->last_seq - 1;
+    link->seen = true;
+    link->last_seq = packet->seq;
+    link->received++;
+    return true;
+}
+
 static void tuning_task(void *arg)
 {
-    uint32_t received = 0, lost = 0, expected_seq = 0;
+    static node_link_t nodes[MAX_NODES];
     while (1)
     {
-        tunebot_packet_t packet;
-        if (xQueueReceive(packet_queue, &packet, pdMS_TO_TICKS(NODE_SILENCE_MS)) != pdTRUE)
+        node_message_t message;
+        if (xQueueReceive(packet_queue, &message, pdMS_TO_TICKS(NODE_SILENCE_MS)) != pdTRUE)
         {
             ESP_LOGW(TAG, "no packets from the node for %d s, check that ESPNOW_CHANNEL matches the Wi-Fi channel",
                      NODE_SILENCE_MS / 1000);
             continue;
         }
 
-        if (received > 0 && packet.seq > expected_seq)
-            lost += packet.seq - expected_seq;
-        expected_seq = packet.seq + 1;
-        if (++received == 1)
-            ESP_LOGI(TAG, "node %d connected", packet.node_id);
+        tunebot_packet_t packet = message.packet;
+        if (packet.node_id >= MAX_NODES)
+            continue;
+        network_send_ack(message.mac, packet.node_id, packet.seq);
+        node_link_t *link = &nodes[packet.node_id];
+        if (!count_packet(link, &packet))
+            continue;
 
         if (packet.state == ST_NO_SIGNAL || packet.string_index >= NUM_STRINGS)
             continue;
 
         char state[32];
-        printf("[node %d] string %s, %.2f Hz, %s%s | packets received %lu of %lu\n", packet.node_id,
+        printf("[node %d] string %s, %.2f Hz, %s%s | packets received %lu of %lu, duplicates ignored %lu\n", packet.node_id,
                STRING_NAME[packet.string_index], packet.hz, tuning_words(&packet, state, sizeof state),
-               packet.moving ? ", guitar moving" : "", (unsigned long)received, (unsigned long)(received + lost));
+               packet.moving ? ", guitar moving" : "", (unsigned long)link->received,
+               (unsigned long)(link->received + link->lost), (unsigned long)link->duplicates);
         xQueueOverwrite(latest_tuning, &packet);
         announce_in_tune(&packet);
     }
@@ -192,20 +224,44 @@ static void discord_task(void *arg)
     }
 }
 
+// Store-and-forward: every reading goes into the backlog first and leaves it only after ThingSpeak confirms it.
 static void upload_task(void *arg)
 {
+    static reading_t batch[UPLOAD_BATCH];
     TickType_t last_upload = xTaskGetTickCount();
     while (1)
     {
         vTaskDelayUntil(&last_upload, pdMS_TO_TICKS(UPLOAD_PERIOD_MS));
-        network_wait_until_online();
 
-        room_t room;
-        if (xQueuePeek(latest_room, &room, 0) != pdTRUE)
+        reading_t reading = {.taken_us = esp_timer_get_time()};
+        if (xQueuePeek(latest_room, &reading.room, 0) == pdTRUE)
+        {
+            reading.has_tuning = xQueueReceive(latest_tuning, &reading.tuning, 0) == pdTRUE;
+            if (!backlog_push(&reading))
+                ESP_LOGW(TAG, "buffer full, the oldest reading was dropped");
+        }
+
+        if (!network_is_online())
+        {
+            printf("[cloud]  offline, %d readings waiting in the buffer\n", backlog_count());
             continue;
-        tunebot_packet_t tuning;
-        bool new_tuning = xQueueReceive(latest_tuning, &tuning, 0) == pdTRUE;
-        thingspeak_upload(&room, new_tuning ? &tuning : NULL);
+        }
+        if (!network_clock_is_set())
+        {
+            printf("[cloud]  waiting for internet time, %d readings waiting in the buffer\n", backlog_count());
+            continue;
+        }
+
+        int count = backlog_peek(batch, UPLOAD_BATCH);
+        if (count == 0)
+            continue;
+        if (thingspeak_bulk_upload(batch, count))
+        {
+            backlog_remove(count);
+            printf("[cloud]  uploaded %d readings, %d still waiting in the buffer\n", count, backlog_count());
+        }
+        else
+            printf("[cloud]  upload failed, %d readings kept in the buffer for the next try\n", backlog_count());
     }
 }
 
@@ -220,7 +276,7 @@ void app_main(void)
 
     latest_room = xQueueCreate(1, sizeof(room_t));
     latest_tuning = xQueueCreate(1, sizeof(tunebot_packet_t));
-    packet_queue = xQueueCreate(16, sizeof(tunebot_packet_t));
+    packet_queue = xQueueCreate(16, sizeof(node_message_t));
     alert_queue = xQueueCreate(8, sizeof(alert_t));
 
     room_sensors_init();
