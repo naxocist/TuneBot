@@ -88,3 +88,6 @@ __pycache__/
 #   platformio.ini, CMakeLists.txt
 #   sdkconfig.defaults
 # ---------------------------------------------------------------------------
+
+# Dashboard channel and Read API Key (copy dashboard/config.example.js)
+dashboard/config.js

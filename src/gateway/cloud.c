@@ -75,8 +75,8 @@ void thingspeak_upload(const room_t *room, const tunebot_packet_t *tuning)
         len += snprintf(url + len, sizeof url - len, "&" FIELD_TEMP "=%.2f", room->temp_c);
     if (tuning)
         snprintf(url + len, sizeof url - len,
-                 "&" FIELD_HZ "=%.2f&" FIELD_CENTS "=%.1f&" FIELD_STRING "=%d&" FIELD_MOVING "=%d",
-                 tuning->hz, tuning->cents, tuning->string_index, tuning->moving);
+                 "&" FIELD_HZ "=%.2f&" FIELD_CENTS "=%.1f&" FIELD_STRING "=%d&" FIELD_MOVING "=%d&status=node_%d",
+                 tuning->hz, tuning->cents, tuning->string_index, tuning->moving, tuning->node_id); // status names the sending node for the dashboard
 
     char entry_id[16];
     int status = https_request(url, NULL, entry_id, sizeof entry_id);

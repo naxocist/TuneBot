@@ -216,6 +216,11 @@ payload of a different size.
    | field6 | Cents off           | New tuning reading     |
    | field7 | String index (0–5)  | New tuning reading     |
    | field8 | Guitar moving (0/1) | New tuning reading     |
+   | status | `node_N` (sender)   | New tuning reading     |
+
+   The web dashboard in `dashboard/index.html` reads this channel. Open the file
+   in a browser and enter the Channel ID (and Read API Key if the channel is
+   private), or press "Try with demo data".
 
 6. **OTA updates** (`ota.c`). An HTTP server accepts a new firmware image at
    `POST http://<gateway-ip>/update` with the `X-OTA-Token` header. The image is
