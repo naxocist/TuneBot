@@ -10,6 +10,7 @@
 #define TRIG_PIN GPIO_NUM_18
 #define ECHO_PIN GPIO_NUM_19
 #define LDR_CHANNEL ADC_CHANNEL_6 // GPIO34
+#define ADC_FULL_SCALE 4095      // 12-bit reading
 
 #define ECHO_TIMEOUT_MS 50 // HC-SR04 gives up after ~38 ms when nothing is in range
 #define ECHO_US_PER_CM 58.0f
@@ -73,9 +74,23 @@ static float distance_cm(void)
     return width_us / ECHO_US_PER_CM;
 }
 
+// The KY-018 photoresistor's resistance rises in the dark, so the raw ADC reading rises as the
+// room gets darker. Invert and scale it so 0.0 means dark and 1.0 means fully bright.
+static float light_level(void)
+{
+    int raw;
+    if (adc_oneshot_read(adc, LDR_CHANNEL, &raw) != ESP_OK)
+        return NO_LIGHT;
+    if (raw < 0)
+        raw = 0;
+    if (raw > ADC_FULL_SCALE)
+        raw = ADC_FULL_SCALE;
+    return 1.0f - (float)raw / ADC_FULL_SCALE;
+}
+
 void room_sensors_read(room_t *room)
 {
     room->temp_ok = ds18b20_read(&room->temp_c);
     room->distance_cm = distance_cm();
-    adc_oneshot_read(adc, LDR_CHANNEL, &room->light);
+    room->light = light_level();
 }

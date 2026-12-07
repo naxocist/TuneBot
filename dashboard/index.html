@@ -1,1665 +1,947 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>TuneBot Dashboard</title>
-    <!-- TuneBot dashboard: one file. Reads the gateway's ThingSpeak channel in the browser.
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TuneBot</title>
+<!-- TuneBot dashboard: one file. Reads the gateway's ThingSpeak channel in the browser.
      Fields written by src/gateway/cloud.c:
-       field1 temperature (C)   field2 distance (cm)   field3 light (raw)   field4 on stand (0/1)
+       field1 temperature (C)   field2 distance (cm)   field3 light 0..1    field4 on stand (0/1)
        field5 pitch (Hz)        field6 cents off       field7 string 0-5    field8 guitar moving (0/1)
        status "node_N" = which sensor node sent the tuning reading
-     Open the file in a browser, enter the Channel ID (and Read API Key if the channel is private).
-     You can also pass them in the address: index.html?channel=123456&key=ABCDEF -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-    <!-- Optional: config.js (gitignored, copy config.example.js) fills in the channel and Read API Key,
-     so nobody has to type them. Keys never go into Git. -->
-    <script src="config.js"></script>
-    <style>
-      :root {
-        color-scheme: dark;
-        --bg: #111214;
-        --card: #1b1c1f;
-        --line: #2c2d31;
-        --text: #efefef;
-        --muted: #9c9c9c;
-        --blue: #338ced;
-        --orange: #e76624;
-        --aqua: #00a888;
-        --good: #0aac23;
-        --warning: #fbb315;
-        --serious: #f18a59;
-        --critical: #dc3c3d;
-        --band-good: rgba(10, 172, 35, 0.12);
-        --band-warn: rgba(251, 179, 21, 0.1);
-        --band-bad: rgba(220, 60, 61, 0.14);
-      }
-      /* Light theme: chosen with the theme button, or by the computer's setting when the button is on Auto */
-      :root[data-theme="light"] {
-        color-scheme: light;
-        --bg: #f4f4f2;
-        --card: #ffffff;
-        --line: #e3e3e0;
-        --text: #191919;
-        --muted: #666666;
-        --blue: #257de0;
-        --orange: #f47230;
-        --aqua: #00b894;
-        --good: #0a8f1f;
-        --warning: #b77f00;
-        --serious: #d0642f;
-        --critical: #dc3c3d;
-        --band-good: rgba(10, 172, 35, 0.1);
-        --band-warn: rgba(242, 166, 0, 0.1);
-        --band-bad: rgba(220, 60, 61, 0.1);
-      }
-      @media (prefers-color-scheme: light) {
-        :root:not([data-theme]) {
-          color-scheme: light;
-          --bg: #f4f4f2;
-          --card: #ffffff;
-          --line: #e3e3e0;
-          --text: #191919;
-          --muted: #666666;
-          --blue: #257de0;
-          --orange: #f47230;
-          --aqua: #00b894;
-          --good: #0a8f1f;
-          --warning: #b77f00;
-          --serious: #d0642f;
-          --critical: #dc3c3d;
-          --band-good: rgba(10, 172, 35, 0.1);
-          --band-warn: rgba(242, 166, 0, 0.1);
-          --band-bad: rgba(220, 60, 61, 0.1);
-        }
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        background: var(--bg);
-        color: var(--text);
-        font:
-          15px/1.45 system-ui,
-          -apple-system,
-          "Segoe UI",
-          Roboto,
-          sans-serif;
-      }
-      .wrap {
-        max-width: 1180px;
-        margin: 0 auto;
-        padding: 20px 18px 40px;
-      }
-      header {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        flex-wrap: wrap;
-        margin-bottom: 18px;
-      }
-      .logo {
-        font-size: 26px;
-      }
-      h1 {
-        font-size: 22px;
-        margin: 0;
-      }
-      .sub {
-        color: var(--muted);
-        font-size: 13px;
-      }
-      .spacer {
-        flex: 1;
-      }
-      .pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 5px 12px;
-        border-radius: 999px;
-        background: var(--card);
-        border: 1px solid var(--line);
-        font-size: 13px;
-      }
-      .dot {
-        width: 9px;
-        height: 9px;
-        border-radius: 50%;
-        background: var(--muted);
-      }
-      .dot.ok {
-        background: var(--good);
-        box-shadow: 0 0 0 3px rgba(10, 172, 35, 0.2);
-      }
-      .dot.bad {
-        background: var(--critical);
-      }
-      button,
-      select,
-      input {
-        font: inherit;
-        color: var(--text);
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        padding: 7px 12px;
-      }
-      button {
-        cursor: pointer;
-      }
-      button:hover {
-        border-color: var(--muted);
-      }
-      button.primary {
-        background: var(--blue);
-        border-color: var(--blue);
-        color: #fff;
-        font-weight: 600;
-      }
-      .card {
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-radius: 14px;
-        padding: 16px 18px;
-      }
-      .card h2 {
-        font-size: 16px;
-        margin: 0 0 2px;
-      }
-      .card .hint {
-        color: var(--muted);
-        font-size: 13px;
-        margin: 0 0 12px;
-      }
+     Open the file in a browser. The channel comes from config.js (gitignored, copy config.example.js),
+     from Settings, or from the address: index.html?channel=123456&key=ABCDEF  (index.html?demo = demo data) -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="config.js"></script>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #000000; --card: #141416; --card2: #1c1c1f; --line: #2a2a2e;
+    --text: #f5f5f7; --muted: #8e8e93;
+    --practice: #fa3c6e; --practice2: #ff8aa8;   /* pink: practice */
+    --strings: #3ddc5f; --strings2: #b4f56a;     /* green: strings */
+    --comfort: #19c3f0; --comfort2: #7be8ff;     /* cyan: temperature comfort */
+    --light: #ffb340;                            /* amber: room light */
+    --good: #3ddc5f; --warning: #ffcc00; --serious: #ff9f0a; --critical: #ff453a;
+    --band-good: rgba(61,220,95,.09); --band-warn: rgba(255,204,0,.08); --band-bad: rgba(255,69,58,.13);
+    --heat0: #1f1f23; --shadow: none;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f2f2f7; --card: #ffffff; --card2: #f6f6f9; --line: #e5e5ea;
+    --text: #1c1c1e; --muted: #6e6e73;
+    --practice: #e8285a; --practice2: #ff7096;
+    --strings: #1fa83d; --strings2: #7fd63a;
+    --comfort: #0a9fd0; --comfort2: #4fd4f5; --light: #e08a00;
+    --good: #1fa83d; --warning: #c79100; --serious: #d9730d; --critical: #e0322a;
+    --band-good: rgba(31,168,61,.08); --band-warn: rgba(255,204,0,.12); --band-bad: rgba(224,50,42,.09);
+    --heat0: #ebebf0; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme]) {
+      color-scheme: light;
+      --bg: #f2f2f7; --card: #ffffff; --card2: #f6f6f9; --line: #e5e5ea;
+      --text: #1c1c1e; --muted: #6e6e73;
+      --practice: #e8285a; --practice2: #ff7096;
+      --strings: #1fa83d; --strings2: #7fd63a;
+      --comfort: #0a9fd0; --comfort2: #4fd4f5; --light: #e08a00;
+      --good: #1fa83d; --warning: #c79100; --serious: #d9730d; --critical: #e0322a;
+      --band-good: rgba(31,168,61,.08); --band-warn: rgba(255,204,0,.12); --band-bad: rgba(224,50,42,.09);
+      --heat0: #ebebf0; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
+         -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 26px 22px 48px; }
+  .num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .hidden { display: none !important; }
 
-      /* alerts */
-      #alerts {
-        display: grid;
-        gap: 8px;
-        margin-bottom: 16px;
-      }
-      .alert {
-        display: flex;
-        gap: 12px;
-        align-items: flex-start;
-        padding: 11px 14px;
-        border-radius: 12px;
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-left: 5px solid var(--muted);
-      }
-      .alert .icon {
-        font-size: 18px;
-        line-height: 1.3;
-      }
-      .alert b {
-        display: block;
-      }
-      .alert span {
-        color: var(--muted);
-        font-size: 13.5px;
-      }
-      .alert.critical {
-        border-left-color: var(--critical);
-      }
-      .alert.serious {
-        border-left-color: var(--serious);
-      }
-      .alert.warning {
-        border-left-color: var(--warning);
-      }
-      .alert.good {
-        border-left-color: var(--good);
-      }
-      .alert.info {
-        border-left-color: var(--blue);
-      }
+  header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+  .mark { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; font-size: 24px;
+          background: linear-gradient(135deg, var(--practice), #ff9f0a); box-shadow: 0 6px 20px rgba(250,60,110,.35); }
+  .date { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+  h1 { font-size: 30px; margin: 0; letter-spacing: -0.03em; font-weight: 800; line-height: 1.1; }
+  .spacer { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
+          background: var(--card); font-size: 13px; font-weight: 600; box-shadow: var(--shadow); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--good); animation: pulse 2s infinite; }
+  .dot.bad { background: var(--critical); }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(61,220,95,.6); } 70% { box-shadow: 0 0 0 8px rgba(61,220,95,0); } 100% { box-shadow: 0 0 0 0 rgba(61,220,95,0); } }
+  button, select, input { font: inherit; color: var(--text); background: var(--card); border: 0;
+          border-radius: 999px; padding: 8px 15px; box-shadow: var(--shadow); }
+  button { cursor: pointer; font-weight: 600; font-size: 13.5px; transition: transform .1s; }
+  button:hover { filter: brightness(1.15); } button:active { transform: scale(.97); }
+  button.primary { background: var(--practice); color: #fff; }
+  select { cursor: pointer; font-weight: 600; font-size: 13.5px; }
+  .card { background: var(--card); border-radius: 22px; padding: 20px 22px; box-shadow: var(--shadow); }
+  .eyebrow { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+  .card h2 { font-size: 19px; margin: 2px 0 2px; letter-spacing: -0.01em; }
+  .hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
 
-      /* tiles */
-      .tiles {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 12px;
-        margin-bottom: 16px;
-      }
-      .tile .label {
-        color: var(--muted);
-        font-size: 13px;
-      }
-      .tile .value {
-        font-size: 30px;
-        font-weight: 700;
-        margin: 2px 0;
-        font-variant-numeric: tabular-nums;
-      }
-      .tile .note {
-        font-size: 13px;
-        color: var(--muted);
-      }
-      .status {
-        font-weight: 600;
-      }
-      .status.good {
-        color: var(--good);
-      }
-      .status.warning {
-        color: var(--warning);
-      }
-      .status.critical {
-        color: var(--critical);
-      }
-      .status.serious {
-        color: var(--serious);
-      }
-      .bar {
-        height: 8px;
-        border-radius: 4px;
-        background: var(--line);
-        overflow: hidden;
-        margin-top: 8px;
-      }
-      .bar > i {
-        display: block;
-        height: 100%;
-        border-radius: 4px;
-        background: var(--blue);
-      }
+  /* alerts */
+  #alerts { display: grid; gap: 10px; margin-bottom: 18px; }
+  .alert { display: flex; gap: 14px; align-items: center; padding: 14px 18px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); }
+  .alert .icon { width: 38px; height: 38px; flex: none; border-radius: 12px; display: grid; place-items: center; font-size: 19px; background: var(--card2); }
+  .alert b { display: block; font-size: 15px; }
+  .alert span { color: var(--muted); font-size: 13.5px; }
+  .alert.critical .icon { background: rgba(255,69,58,.18); } .alert.critical b { color: var(--critical); }
+  .alert.serious .icon { background: rgba(255,159,10,.18); } .alert.serious b { color: var(--serious); }
+  .alert.warning .icon { background: rgba(255,204,0,.16); } .alert.warning b { color: var(--warning); }
+  .alert.good .icon { background: rgba(61,220,95,.16); } .alert.good b { color: var(--good); }
+  .alert.info .icon { background: rgba(25,195,240,.16); } .alert.info b { color: var(--comfort); }
 
-      .rangebar {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        flex-wrap: wrap;
-        margin: 6px 0 12px;
-      }
-      .seg {
-        display: inline-flex;
-        border: 1px solid var(--line);
-        border-radius: 9px;
-        overflow: hidden;
-      }
-      .seg button {
-        border: 0;
-        border-radius: 0;
-        background: var(--card);
-      }
-      .seg button.on {
-        background: var(--blue);
-        color: #fff;
-        font-weight: 600;
-      }
-      .grid2 {
-        display: grid;
-        grid-template-columns: 1.25fr 1fr;
-        gap: 12px;
-        margin-bottom: 12px;
-      }
-      .chartbox {
-        position: relative;
-        height: 260px;
-      }
-      .summary {
-        display: flex;
-        gap: 22px;
-        flex-wrap: wrap;
-        margin-top: 10px;
-        font-size: 13px;
-        color: var(--muted);
-      }
-      .summary b {
-        color: var(--text);
-        font-size: 15px;
-        display: block;
-      }
-      .legend {
-        display: flex;
-        gap: 14px;
-        flex-wrap: wrap;
-        font-size: 12.5px;
-        color: var(--muted);
-        margin-top: 8px;
-      }
-      .legend i {
-        display: inline-block;
-        width: 12px;
-        height: 12px;
-        border-radius: 3px;
-        vertical-align: -2px;
-        margin-right: 5px;
-      }
+  /* today */
+  .hero { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; margin-bottom: 14px; }
+  .today { display: flex; align-items: center; gap: 30px; flex-wrap: wrap; }
+  .rings { width: 210px; height: 210px; flex: none; }
+  .rings circle, .scard circle { fill: none; stroke-linecap: round; }
+  .scard .arc { transition: stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1); }
+  .rings .arc { transition: stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1); }
+  .rlegend { display: grid; gap: 14px; flex: 1; min-width: 210px; }
+  .rlegend .lab { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+  .rlegend .val { font-size: 30px; font-weight: 800; line-height: 1.1; }
+  .rlegend .val small { font-size: 17px; font-weight: 700; color: var(--muted); }
+  .side { display: grid; gap: 14px; }
+  .big { font-size: 44px; font-weight: 800; line-height: 1; letter-spacing: -0.03em; }
+  .big small { font-size: 22px; color: var(--muted); font-weight: 700; }
+  .row2 { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+  .tag { display: inline-block; font-size: 12.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; margin-top: 8px; }
+  .tag.good { background: rgba(61,220,95,.16); color: var(--good); }
+  .tag.warning { background: rgba(255,204,0,.16); color: var(--warning); }
+  .tag.critical { background: rgba(255,69,58,.18); color: var(--critical); }
+  .tag.idle { background: var(--card2); color: var(--muted); }
+  .spark { width: 150px; height: 50px; }
 
-      /* strings */
-      .strings {
-        display: grid;
-        gap: 9px;
-      }
-      .srow {
-        display: grid;
-        grid-template-columns: 74px 1fr 120px;
-        gap: 10px;
-        align-items: center;
-      }
-      .srow .name b {
-        font-size: 16px;
-      }
-      .srow .name span {
-        display: block;
-        color: var(--muted);
-        font-size: 12px;
-      }
-      .srow .track {
-        height: 22px;
-        border-radius: 5px;
-        background: var(--line);
-        overflow: hidden;
-      }
-      .srow .track > i {
-        display: block;
-        height: 100%;
-        background: var(--blue);
-        border-radius: 0 4px 4px 0;
-        min-width: 2px;
-      }
-      .srow .stat {
-        font-size: 13px;
-      }
-      .srow .stat span {
-        color: var(--muted);
-        display: block;
-        font-size: 12px;
-      }
+  .rangebar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 26px 0 14px; }
+  .rangebar h3 { font-size: 22px; margin: 0 8px 0 0; letter-spacing: -0.02em; }
+  .seg { display: inline-flex; background: var(--card); border-radius: 999px; padding: 3px; box-shadow: var(--shadow); }
+  .seg button { box-shadow: none; background: transparent; color: var(--muted); padding: 6px 14px; }
+  .seg button.on { background: var(--text); color: var(--bg); }
+  #loading { color: var(--muted); font-size: 13px; }
 
-      table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 14px;
-      }
-      th,
-      td {
-        text-align: left;
-        padding: 8px 6px;
-        border-bottom: 1px solid var(--line);
-      }
-      th {
-        color: var(--muted);
-        font-weight: 500;
-        font-size: 13px;
-      }
+  .grid2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; margin-bottom: 14px; }
+  .chartbox { position: relative; height: 250px; }
+  .stats { display: flex; gap: 28px; flex-wrap: wrap; margin: 6px 0 16px; }
+  .stats div { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+  .stats b { display: block; color: var(--text); font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
 
-      /* setup */
-      #setup {
-        max-width: 520px;
-        margin: 40px auto;
-      }
-      #setup label {
-        display: block;
-        font-size: 13px;
-        color: var(--muted);
-        margin: 12px 0 4px;
-      }
-      #setup input {
-        width: 100%;
-      }
-      .row {
-        display: flex;
-        gap: 10px;
-        margin-top: 16px;
-        flex-wrap: wrap;
-      }
-      .demo-banner {
-        background: var(--band-warn);
-        border: 1px dashed var(--warning);
-        border-radius: 10px;
-        padding: 8px 12px;
-        margin-bottom: 14px;
-        font-size: 13.5px;
-      }
-      .hidden {
-        display: none !important;
-      }
-      #loading {
-        color: var(--muted);
-        font-size: 13px;
-      }
-      footer {
-        color: var(--muted);
-        font-size: 12px;
-        margin-top: 20px;
-        text-align: center;
-      }
+  /* calendar */
+  .cal { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 1fr); gap: 4px; }
+  .cal i { width: 100%; aspect-ratio: 1; border-radius: 4px; background: var(--heat0); display: block; }
+  .calwrap { display: grid; grid-template-columns: 26px 1fr; gap: 6px; }
+  .days { display: grid; grid-template-rows: repeat(7, 1fr); gap: 4px; font-size: 10.5px; color: var(--muted); }
+  .days span { display: flex; align-items: center; }
+  .scale { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); margin-top: 10px; justify-content: flex-end; }
+  .scale i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 
-      @media (max-width: 900px) {
-        .tiles {
-          grid-template-columns: repeat(2, 1fr);
-        }
-        .grid2 {
-          grid-template-columns: 1fr;
-        }
-      }
-    </style>
-  </head>
-  <body>
-    <div class="wrap">
-      <header>
-        <div class="logo">🎸</div>
-        <div>
-          <h1>TuneBot</h1>
-          <div class="sub">Guitar care and practice dashboard</div>
+  /* strings */
+  .sgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .scard { background: var(--card2); border-radius: 18px; padding: 14px 8px 12px; text-align: center; }
+  .scard svg { width: 84px; height: 84px; display: block; margin: 0 auto 6px; }
+  .scard svg text { fill: var(--text); font-weight: 800; font-size: 20px; }
+  .scard .n { font-size: 14px; font-weight: 700; }
+  .scard .s { font-size: 12px; color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 11px 6px; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  .nodeic { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; margin-right: 10px;
+            background: linear-gradient(135deg, var(--comfort), var(--strings)); color: #000; font-weight: 800; font-size: 13px; }
+
+  /* setup */
+  #setup { max-width: 520px; margin: 40px auto; }
+  #setup label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 5px; font-weight: 600; }
+  #setup input { width: 100%; border-radius: 12px; background: var(--card2); box-shadow: none; padding: 10px 14px; }
+  .row { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .demo-banner { background: rgba(255,204,0,.12); color: var(--warning); border-radius: 14px; padding: 10px 16px; margin-bottom: 14px; font-size: 13.5px; font-weight: 600; }
+  footer { color: var(--muted); font-size: 12px; margin-top: 26px; text-align: center; }
+
+  @media (max-width: 920px) {
+    .hero, .grid2 { grid-template-columns: 1fr; }
+    .sgrid { grid-template-columns: repeat(3, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="mark">🎸</div>
+    <div>
+      <div class="date" id="today"></div>
+      <h1>TuneBot</h1>
+    </div>
+    <div class="spacer"></div>
+    <span class="pill" title="When the gateway last sent data"><span class="dot" id="liveDot"></span><span id="liveText">Not connected</span></span>
+    <button id="themeBtn" title="Change the colour theme">🌓 Auto</button>
+    <button id="settingsBtn" title="Change channel, goal and temperature limits">⚙ Settings</button>
+  </header>
+
+  <!-- First-run setup and settings -->
+  <div id="setup" class="card hidden">
+    <h2>Connect your TuneBot</h2>
+    <p class="hint">Enter the ThingSpeak channel your gateway uploads to. Both values are on thingspeak.com, on the channel's "API Keys" tab.</p>
+    <label for="cfgChannel">Channel ID</label>
+    <input id="cfgChannel" inputmode="numeric" placeholder="for example 2712345">
+    <label for="cfgKey">Read API Key (leave empty if the channel is public)</label>
+    <input id="cfgKey" placeholder="16 letters and numbers">
+    <label for="cfgGoal">Daily practice goal (minutes)</label>
+    <input id="cfgGoal" type="number" min="5" max="600" value="30">
+    <label>Room temperature for the guitar (°C): lowest comfortable · highest comfortable · danger</label>
+    <div class="row" style="margin-top:0">
+      <input id="cfgLow" type="number" step="0.5" value="18" style="flex:1" title="Lowest comfortable temperature">
+      <input id="cfgHigh" type="number" step="0.5" value="27" style="flex:1" title="Highest comfortable temperature">
+      <input id="cfgDanger" type="number" step="0.5" value="35" style="flex:1" title="Danger: the gateway sends a Discord alert at this temperature">
+    </div>
+    <div class="row">
+      <button class="primary" id="saveBtn">Connect</button>
+      <button id="demoBtn">Try with demo data</button>
+      <button id="cancelBtn" class="hidden">Cancel</button>
+    </div>
+    <p class="hint" id="setupError" style="color:var(--critical);margin-top:10px"></p>
+  </div>
+
+  <main id="dash" class="hidden">
+    <div id="demoBanner" class="demo-banner hidden">Demo data: made up by the page, not readings from your guitar. Open ⚙ Settings to connect your channel.</div>
+
+    <section id="alerts" aria-live="polite"></section>
+
+    <section class="hero">
+      <div class="card">
+        <div class="eyebrow" style="color:var(--muted)">Today</div>
+        <div class="today">
+          <svg class="rings" viewBox="0 0 210 210" id="rings" role="img" aria-label="Today's rings"></svg>
+          <div class="rlegend">
+            <div><div class="lab" style="color:var(--practice)">Practice</div>
+                 <div class="val num" id="rPractice">–</div></div>
+            <div><div class="lab" style="color:var(--strings)">Strings in tune</div>
+                 <div class="val num" id="rStrings">–</div></div>
+            <div><div class="lab" style="color:var(--comfort)">Comfortable room</div>
+                 <div class="val num" id="rComfort">–</div></div>
+          </div>
         </div>
-        <div class="spacer"></div>
-        <span class="pill" id="live" title="When the gateway last sent data"
-          ><span class="dot" id="liveDot"></span
-          ><span id="liveText">Not connected</span></span
-        >
-        <button id="themeBtn" title="Change the colour theme">🌓 Auto</button>
-        <button id="settingsBtn" title="Change channel and limits">
-          ⚙ Settings
-        </button>
-      </header>
-
-      <!-- First-run setup -->
-      <div id="setup" class="card hidden">
-        <h2>Connect your TuneBot</h2>
-        <p class="hint">
-          Enter the ThingSpeak channel your gateway uploads to. You find both
-          values on thingspeak.com under the channel's "API Keys" tab.
-        </p>
-        <label for="cfgChannel">Channel ID</label>
-        <input
-          id="cfgChannel"
-          inputmode="numeric"
-          placeholder="for example 2712345"
-        />
-        <label for="cfgKey"
-          >Read API Key (leave empty if the channel is public)</label
-        >
-        <input id="cfgKey" placeholder="16 letters and numbers" />
-        <label for="cfgGoal">Daily practice goal (minutes)</label>
-        <input id="cfgGoal" type="number" min="5" max="600" value="30" />
-        <label>Comfortable room temperature for the guitar (°C)</label>
-        <div class="row" style="margin-top: 0">
-          <input
-            id="cfgLow"
-            type="number"
-            step="0.5"
-            value="18"
-            style="flex: 1"
-            title="Lowest comfortable temperature"
-          />
-          <input
-            id="cfgHigh"
-            type="number"
-            step="0.5"
-            value="27"
-            style="flex: 1"
-            title="Highest comfortable temperature"
-          />
-          <input
-            id="cfgDanger"
-            type="number"
-            step="0.5"
-            value="35"
-            style="flex: 1"
-            title="Danger: the gateway sends a Discord alert at this temperature"
-          />
-        </div>
-        <div class="sub" style="margin-top: 4px">
-          Lowest comfortable · highest comfortable · danger (matches the
-          gateway's Discord alert)
-        </div>
-        <div class="row">
-          <button class="primary" id="saveBtn">Connect</button>
-          <button id="demoBtn">Try with demo data</button>
-          <button id="cancelBtn" class="hidden">Cancel</button>
-        </div>
-        <p class="sub" id="setupError" style="color: var(--critical)"></p>
       </div>
-
-      <main id="dash" class="hidden">
-        <div id="demoBanner" class="demo-banner hidden">
-          You are looking at <b>demo data</b> made up by the page, not readings
-          from your guitar. Open ⚙ Settings to connect your channel.
+      <div class="side">
+        <div class="card">
+          <div class="eyebrow" style="color:var(--comfort)">Room temperature</div>
+          <div class="row2">
+            <div><div class="big num" id="tTemp">–</div><span class="tag" id="tTempTag"></span></div>
+            <svg class="spark" id="spark" viewBox="0 0 150 50" preserveAspectRatio="none" aria-label="Last 6 hours"></svg>
+          </div>
+          <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px">
+            <span style="font-size:20px">☀</span>
+            <div style="flex:1"><div class="eyebrow" style="color:var(--light);font-size:12px">Room light</div>
+              <div style="font-weight:800;font-size:20px" class="num" id="tLight">–</div></div>
+            <div style="width:110px"><div class="bar" style="height:8px;border-radius:4px;background:var(--line);overflow:hidden"><i id="tLightBar" style="display:block;height:100%;width:0;border-radius:4px;background:var(--light)"></i></div></div>
+          </div>
         </div>
-
-        <section id="alerts" aria-live="polite"></section>
-
-        <section class="tiles">
-          <div class="card tile">
-            <div class="label">🌡 Room temperature</div>
-            <div class="value" id="tTemp">–</div>
-            <div class="note" id="tTempNote">–</div>
+        <div class="card">
+          <div class="eyebrow" style="color:var(--practice)">Guitar</div>
+          <div class="row2">
+            <div><div class="big" id="tStand" style="font-size:32px">–</div><span class="tag" id="tStandTag"></span></div>
+            <div style="text-align:right"><div class="hint" style="margin:0">Last tuning</div>
+              <div style="font-size:22px;font-weight:800" id="tTune">–</div><div class="hint" style="margin:0" id="tTuneNote"></div></div>
           </div>
-          <div class="card tile">
-            <div class="label">🎸 Guitar</div>
-            <div class="value" id="tStand" style="font-size: 24px">–</div>
-            <div class="note" id="tStandNote">–</div>
-          </div>
-          <div class="card tile">
-            <div class="label">⏱ Practice today</div>
-            <div class="value" id="tToday">–</div>
-            <div class="note" id="tTodayNote">–</div>
-            <div class="bar"><i id="tTodayBar" style="width: 0"></i></div>
-          </div>
-          <div class="card tile">
-            <div class="label">🎵 Last tuning</div>
-            <div class="value" id="tTune" style="font-size: 24px">–</div>
-            <div class="note" id="tTuneNote">–</div>
-          </div>
-        </section>
-
-        <div class="rangebar">
-          <span class="sub">Show</span>
-          <div class="seg" id="range">
-            <button data-days="1">24 hours</button>
-            <button data-days="7" class="on">7 days</button>
-            <button data-days="30">30 days</button>
-            <button data-days="90">90 days</button>
-          </div>
-          <span class="sub">Guitar node</span>
-          <select id="nodeSel">
-            <option value="all">All nodes</option>
-          </select>
-          <span id="loading"></span>
         </div>
+      </div>
+    </section>
 
-        <section class="grid2">
-          <div class="card">
-            <h2>Practice time</h2>
-            <p class="hint">
-              Time the guitar was off its stand. The dashed line is your daily
-              goal.
-            </p>
-            <div class="chartbox">
-              <canvas
-                id="practiceChart"
-                aria-label="Practice time chart"
-              ></canvas>
-            </div>
-            <div class="summary">
-              <div><b id="sTotal">–</b>total</div>
-              <div><b id="sAvg">–</b>average per day</div>
-              <div><b id="sGoalDays">–</b>days goal reached</div>
-              <div><b id="sSessions">–</b>sessions</div>
-              <div><b id="sStreak">–</b>day streak</div>
-            </div>
-          </div>
-          <div class="card">
-            <h2>Strings tuned</h2>
-            <p class="hint">
-              How many times each string was tuned, and how often it reached in
-              tune (within ±2 cents).
-            </p>
-            <div class="strings" id="strings"></div>
-          </div>
-        </section>
-
-        <section class="card" style="margin-bottom: 12px">
-          <h2>Room temperature</h2>
-          <p class="hint">
-            Wood swells and shrinks with heat. Keep the line inside the green
-            band.
-          </p>
-          <div class="chartbox" style="height: 280px">
-            <canvas id="tempChart" aria-label="Room temperature chart"></canvas>
-          </div>
-          <div class="legend">
-            <span
-              ><i
-                style="
-                  background: var(--band-good);
-                  border: 1px solid var(--good);
-                "
-              ></i
-              >Comfortable for the guitar</span
-            >
-            <span
-              ><i
-                style="
-                  background: var(--band-warn);
-                  border: 1px solid var(--warning);
-                "
-              ></i
-              >Not ideal, watch it</span
-            >
-            <span
-              ><i
-                style="
-                  background: var(--band-bad);
-                  border: 1px solid var(--critical);
-                "
-              ></i
-              >Risk of damage (Discord alert)</span
-            >
-          </div>
-          <div class="summary">
-            <div><b id="sTmin">–</b>lowest</div>
-            <div><b id="sTavg">–</b>average</div>
-            <div><b id="sTmax">–</b>highest</div>
-            <div><b id="sTout">–</b>time outside the green band</div>
-          </div>
-        </section>
-
-        <section class="card">
-          <h2>Guitar nodes</h2>
-          <p class="hint">
-            Every sensor node that sent a tuning reading through the gateway in
-            this period.
-          </p>
-          <table>
-            <thead>
-              <tr>
-                <th>Node</th>
-                <th>Last reading</th>
-                <th>Tunings</th>
-                <th>Reached in tune</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody id="nodes"></tbody>
-          </table>
-        </section>
-      </main>
-
-      <footer>
-        Data: ThingSpeak, uploaded by the TuneBot gateway every 20 seconds. The
-        page refreshes by itself.
-      </footer>
+    <div class="rangebar">
+      <h3>History</h3>
+      <div class="seg" id="range">
+        <button data-days="1">Day</button>
+        <button data-days="7" class="on">Week</button>
+        <button data-days="30">Month</button>
+        <button data-days="90">3 months</button>
+      </div>
+      <select id="nodeSel" title="Which guitar node"><option value="all">All nodes</option></select>
+      <span id="loading"></span>
     </div>
 
-    <script>
-      // ---------------------------------------------------------------- settings
-      const STRINGS = [
-        { id: "E2", name: "Low E (6th)" },
-        { id: "A2", name: "A (5th)" },
-        { id: "D3", name: "D (4th)" },
-        { id: "G3", name: "G (3rd)" },
-        { id: "B3", name: "B (2nd)" },
-        { id: "E4", name: "High E (1st)" },
-      ];
-      const IN_TUNE_CENTS = 2; // same as IN_TUNE_CENTS in src/sensor-node/main.c
-      const MAX_GAP_MS = 120 * 1000; // a longer gap between uploads = gateway was off; do not count it as practice
-      const OFFLINE_MS = 2 * 60 * 1000; // no upload for this long = gateway offline (it uploads every 20 s)
-      const WINDOW_MS = 30 * 3600 * 1000; // ThingSpeak returns at most 8000 rows; 30 h at one row per 15-20 s stays under it
-      const REFRESH_MS = 20 * 1000;
-      const DAY = 86400000,
-        HOUR = 3600000;
+    <section class="grid2">
+      <div class="card">
+        <div class="eyebrow" style="color:var(--practice)">Practice time</div>
+        <div class="stats">
+          <div><b class="num" id="sTotal">–</b>Total</div>
+          <div><b class="num" id="sAvg">–</b>Per day</div>
+          <div><b class="num" id="sGoalDays">–</b>Goal days</div>
+          <div><b class="num" id="sSessions">–</b>Sessions</div>
+          <div><b class="num" id="sStreak">–</b>Streak</div>
+        </div>
+        <div class="chartbox"><canvas id="practiceChart" aria-label="Practice time chart"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="eyebrow" style="color:var(--practice)">Practice calendar</div>
+        <p class="hint">Last 16 weeks. Stronger colour means more minutes played.</p>
+        <div class="calwrap">
+          <div class="days"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span>Sun</span></div>
+          <div class="cal" id="cal"></div>
+        </div>
+        <div class="scale">Less <span id="calScale" style="display:inline-flex;gap:3px"></span> More</div>
+      </div>
+    </section>
 
-      const params = new URLSearchParams(location.search);
-      let cfg = JSON.parse(localStorage.getItem("tunebot") || "null") || {
-        goal: 30,
-        low: 18,
-        high: 27,
-        danger: 35,
-      };
-      const preset = window.TUNEBOT_CONFIG || {};
-      if (preset.channel && !cfg.channel && !cfg.demo) {
-        cfg.channel = String(preset.channel);
-        cfg.key = preset.key || "";
-      }
-      if (params.get("channel")) {
-        cfg.channel = params.get("channel");
-        cfg.key = params.get("key") || "";
-        cfg.demo = false;
-      }
-      if (params.get("demo") !== null) cfg.demo = true;
+    <section class="grid2">
+      <div class="card">
+        <div class="eyebrow" style="color:var(--comfort)">Room temperature</div>
+        <div class="stats">
+          <div><b class="num" id="sTmin">–</b>Lowest</div>
+          <div><b class="num" id="sTavg">–</b>Average</div>
+          <div><b class="num" id="sTmax">–</b>Highest</div>
+          <div><b class="num" id="sTout">–</b>Outside the green band</div>
+        </div>
+        <div class="chartbox" style="height:260px"><canvas id="tempChart" aria-label="Room temperature chart"></canvas></div>
+        <div class="legend">
+          <span><i style="background:var(--band-good);outline:1px solid var(--good)"></i>Comfortable for the guitar</span>
+          <span><i style="background:var(--band-warn);outline:1px solid var(--warning)"></i>Not ideal</span>
+          <span><i style="background:var(--band-bad);outline:1px solid var(--critical)"></i>Risk of damage (Discord alert)</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="eyebrow" style="color:var(--strings)">Strings tuned</div>
+        <p class="hint">Ring = share of tunings that reached in tune (within ±2 cents).</p>
+        <div class="sgrid" id="strings"></div>
+      </div>
+    </section>
 
-      let rangeDays = 7,
-        nodeFilter = "all";
-      let rows = new Map(); // entry_id -> row, every row loaded so far
-      let loadedFrom = null; // oldest time already fetched
-      let lastError = null;
-      let practiceChart, tempChart;
+    <section class="grid2">
+      <div class="card">
+        <div class="eyebrow" style="color:var(--light)">Room light</div>
+        <div class="stats">
+          <div><b class="num" id="sLavg">–</b>Average</div>
+          <div><b class="num" id="sLmax">–</b>Brightest</div>
+          <div><b class="num" id="sLsun">–</b>Very bright (sun?)</div>
+        </div>
+        <div class="chartbox" style="height:220px"><canvas id="lightChart" aria-label="Room light chart"></canvas></div>
+        <div class="legend"><span><i style="background:var(--band-warn);outline:1px solid var(--warning)"></i>Very bright: the guitar may be in direct sunlight, which fades the finish and heats the wood</span></div>
+      </div>
+    <div class="card">
+      <div class="eyebrow" style="color:var(--muted)">Guitar nodes</div>
+      <p class="hint">Every sensor node that sent a tuning reading through the gateway in this period.</p>
+      <table>
+        <thead><tr><th>Node</th><th>Last reading</th><th>Tunings</th><th>In tune</th><th>Status</th></tr></thead>
+        <tbody id="nodes"></tbody>
+      </table>
+    </div>
+    </section>
+  </main>
 
-      const $ = (id) => document.getElementById(id);
-      const css = (name) =>
-        getComputedStyle(document.documentElement)
-          .getPropertyValue(name)
-          .trim();
+  <footer>Data from ThingSpeak, uploaded by the TuneBot gateway about every 20 seconds. This page refreshes by itself.</footer>
+</div>
 
-      // ---------------------------------------------------------------- data loading
-      function num(v) {
-        if (v === null || v === undefined || v === "") return null;
-        const n = parseFloat(v);
-        return isNaN(n) ? null : n;
-      }
-      function parseRow(f) {
-        const m = /node_(\d+)/.exec(f.status || "");
-        const string = num(f.field7);
-        return {
-          id: f.entry_id,
-          t: Date.parse(f.created_at),
-          temp: num(f.field1),
-          onStand: num(f.field4),
-          hz: num(f.field5),
-          cents: num(f.field6),
-          string,
-          moving: num(f.field8),
-          node: string === null ? null : m ? +m[1] : 1, // uploads from before the node ID was added came from node 1
-        };
-      }
-      function tsTime(ms) {
-        return new Date(ms).toISOString().slice(0, 19).replace("T", "%20");
-      }
+<script>
+// ---------------------------------------------------------------- settings
+const STRINGS = [
+  { id: 'E2', name: 'Low E (6th)' }, { id: 'A2', name: 'A (5th)' }, { id: 'D3', name: 'D (4th)' },
+  { id: 'G3', name: 'G (3rd)' }, { id: 'B3', name: 'B (2nd)' }, { id: 'E4', name: 'High E (1st)' },
+];
+const IN_TUNE_CENTS = 2;           // same as IN_TUNE_CENTS in src/sensor-node/main.c
+const MAX_GAP_MS = 120 * 1000;     // a longer gap between uploads = gateway was off; do not count it as practice
+const OFFLINE_MS = 2 * 60 * 1000;  // no upload for this long = gateway offline (it uploads every 20 s)
+const WINDOW_MS = 30 * 3600 * 1000;// ThingSpeak returns at most 8000 rows; 30 h at one row per 15-20 s stays under it
+const REFRESH_MS = 20 * 1000;
+const DAY = 86400000, HOUR = 3600000;
 
-      async function fetchWindow(from, to) {
-        let url = `https://api.thingspeak.com/channels/${encodeURIComponent(cfg.channel)}/feeds.json?results=8000&status=true&start=${tsTime(from)}&end=${tsTime(to)}`;
-        if (cfg.key) url += `&api_key=${encodeURIComponent(cfg.key)}`;
-        const res = await fetch(url);
-        if (!res.ok)
-          throw new Error(
-            res.status === 400 || res.status === 404
-              ? "channel-not-found"
-              : "http-" + res.status,
-          );
-        const json = await res.json();
-        if (json === -1 || !json.feeds) throw new Error("channel-not-found");
-        for (const f of json.feeds) rows.set(f.entry_id, parseRow(f));
-      }
+const params = new URLSearchParams(location.search);
+let cfg = JSON.parse(localStorage.getItem('tunebot') || 'null') || { goal: 30, low: 18, high: 27, danger: 35 };
+const preset = window.TUNEBOT_CONFIG || {};
+if (preset.channel && !cfg.channel && !cfg.demo) { cfg.channel = String(preset.channel); cfg.key = preset.key || ''; }
+if (params.get('channel')) { cfg.channel = params.get('channel'); cfg.key = params.get('key') || ''; cfg.demo = false; }
+if (params.get('demo') !== null) cfg.demo = true;
 
-      async function fetchSpan(from, to) {
-        const jobs = [];
-        for (let a = from; a < to; a += WINDOW_MS)
-          jobs.push([a, Math.min(a + WINDOW_MS, to)]);
-        for (let i = 0; i < jobs.length; i += 4) {
-          // 4 requests at a time
-          $("loading").textContent =
-            `Loading history… ${Math.round((100 * i) / jobs.length)}%`;
-          await Promise.all(
-            jobs.slice(i, i + 4).map(([a, b]) => fetchWindow(a, b)),
-          );
-        }
-        $("loading").textContent = "";
-      }
+let rangeDays = 7, nodeFilter = 'all';
+let rows = new Map();        // entry_id -> row, every row loaded so far
+let loadedFrom = null;       // oldest time already fetched
+let lastError = null;
+let practiceChart, tempChart, lightChart;
+const LIGHT_MAX = 4095;             // old uploads sent the raw 12-bit ADC value; new ones send 0..1
+const VERY_BRIGHT = 70;             // % brightness treated as possible direct sunlight
 
-      async function load() {
-        if (cfg.demo) {
-          if (!rows.size) makeDemoData();
-          lastError = null;
-          return;
-        }
-        const now = Date.now(),
-          want = now - rangeDays * DAY;
-        try {
-          if (loadedFrom === null) {
-            await fetchSpan(want, now + 60000);
-            loadedFrom = want;
-          } else {
-            if (want < loadedFrom) {
-              await fetchSpan(want, loadedFrom);
-              loadedFrom = want;
-            }
-            const newest = Math.max(
-              ...[...rows.values()].map((r) => r.t),
-              now - HOUR,
-            );
-            await fetchWindow(newest - 60000, now + 60000);
-          }
-          lastError = null;
-        } catch (e) {
-          lastError = e.message === "channel-not-found" ? "channel" : "network";
-          $("loading").textContent = "";
-        }
-      }
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-      // ---------------------------------------------------------------- demo data (clearly labelled on screen)
-      function makeDemoData() {
-        let seed = 7;
-        const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-        const now = Date.now(),
-          step = 60000,
-          start = now - 90 * DAY;
-        const day0 = new Date(start);
-        day0.setHours(0, 0, 0, 0);
-        const sessions = []; // [start, end, node]
-        for (let d = day0.getTime(); d < now; d += DAY) {
-          if (rnd() < 0.22) continue; // some days off
-          const s = d + (17 + rnd() * 4) * HOUR,
-            len = (12 + rnd() * 55) * 60000;
-          sessions.push([
-            s,
-            s + len,
-            1 + Math.floor(rnd() * (rnd() < 0.7 ? 1 : 3)),
-          ]);
-          if (rnd() < 0.25) {
-            const s2 = d + (9 + rnd() * 3) * HOUR;
-            sessions.push([s2, s2 + (10 + rnd() * 25) * 60000, 1]);
-          }
-        }
-        sessions.push([now - 25 * 60000, now + HOUR, 1]); // a session happening right now
-        let id = 1;
-        for (let t = start; t <= now; t += step) {
-          const h = new Date(t).getHours() + new Date(t).getMinutes() / 60;
-          const daysAgo = (now - t) / DAY;
-          let temp =
-            26 +
-            3.2 * Math.sin(((h - 9) / 24) * 2 * Math.PI) +
-            1.5 * Math.sin(t / (5 * DAY)) +
-            (rnd() - 0.5) * 0.4;
-          if (daysAgo < 1.2 && h > 12 && h < 17) temp += 6; // a hot afternoon to show the warning band
-          const ses = sessions.find((s) => t >= s[0] && t < s[1]);
-          const r = {
-            id: id++,
-            t,
-            temp: +temp.toFixed(2),
-            onStand: ses ? 0 : 1,
-            hz: null,
-            cents: null,
-            string: null,
-            moving: null,
-            node: null,
-          };
-          if (ses && t - ses[0] < 6 * 60000) {
-            // tune up during the first minutes of a session
-            const k = Math.min(5, Math.floor((t - ses[0]) / 60000));
-            const s = rnd() < 0.85 ? k : Math.floor(rnd() * 6);
-            r.string = s;
-            r.node = ses[2];
-            r.moving = rnd() < 0.2 ? 1 : 0;
-            r.cents = +(
-              rnd() < 0.8 ? (rnd() - 0.5) * 3.6 : (rnd() - 0.5) * 30
-            ).toFixed(1);
-            r.hz = +(
-              [82.41, 110, 146.83, 196, 246.94, 329.63][s] *
-              Math.pow(2, r.cents / 1200)
-            ).toFixed(2);
-          }
-          rows.set(r.id, r);
-        }
-        loadedFrom = start;
-      }
+// ---------------------------------------------------------------- data loading
+function num(v) { if (v === null || v === undefined || v === '') return null; const n = parseFloat(v); return isNaN(n) ? null : n; }
+function parseRow(f) {
+  const m = /node_(\d+)/.exec(f.status || '');
+  const string = num(f.field7);
+  return {
+    id: f.entry_id, t: Date.parse(f.created_at),
+    temp: num(f.field1), light: num(f.field3), onStand: num(f.field4),
+    hz: num(f.field5), cents: num(f.field6), string, moving: num(f.field8),
+    node: string === null ? null : (m ? +m[1] : 1),   // uploads from before the node ID was added came from node 1
+  };
+}
+function tsTime(ms) { return new Date(ms).toISOString().slice(0, 19).replace('T', '%20'); }
 
-      // ---------------------------------------------------------------- calculations
-      function sorted(from) {
-        return [...rows.values()]
-          .filter((r) => r.t >= from)
-          .sort((a, b) => a.t - b.t);
-      }
+async function fetchWindow(from, to) {
+  let url = `https://api.thingspeak.com/channels/${encodeURIComponent(cfg.channel)}/feeds.json?results=8000&status=true&start=${tsTime(from)}&end=${tsTime(to)}`;
+  if (cfg.key) url += `&api_key=${encodeURIComponent(cfg.key)}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(res.status === 400 || res.status === 404 ? 'channel-not-found' : 'http-' + res.status);
+  const json = await res.json();
+  if (json === -1 || !json.feeds) throw new Error('channel-not-found');
+  for (const f of json.feeds) rows.set(f.entry_id, parseRow(f));
+}
 
-      // Practice = time the guitar was off the stand, summed between consecutive uploads.
-      function practiceSlices(list, now) {
-        const out = []; // [time, ms]
-        for (let i = 0; i < list.length; i++) {
-          if (list[i].onStand !== 0) continue;
-          const next = i + 1 < list.length ? list[i + 1].t : now;
-          out.push([list[i].t, Math.min(next - list[i].t, MAX_GAP_MS)]);
-        }
-        return out;
-      }
-      function countSessions(list) {
-        let n = 0,
-          prevOff = false,
-          prevT = 0;
-        for (const r of list) {
-          const off = r.onStand === 0;
-          if (off && (!prevOff || r.t - prevT > 5 * 60000)) n++;
-          prevOff = off;
-          prevT = r.t;
-        }
-        return n;
-      }
-      // One "tuning" = consecutive uploads for the same string from the same node (gap under 90 s).
-      function tunings(list) {
-        const runs = [];
-        let cur = null;
-        for (const r of list) {
-          if (r.string === null || r.string < 0 || r.string > 5) continue;
-          if (
-            cur &&
-            cur.string === r.string &&
-            cur.node === r.node &&
-            r.t - cur.end < 90000
-          ) {
-            cur.end = r.t;
-            cur.last = r.cents;
-            if (Math.abs(r.cents) <= IN_TUNE_CENTS) cur.ok = true;
-          } else {
-            cur = {
-              string: r.string,
-              node: r.node,
-              start: r.t,
-              end: r.t,
-              last: r.cents,
-              hz: r.hz,
-              ok: Math.abs(r.cents) <= IN_TUNE_CENTS,
-            };
-            runs.push(cur);
-          }
-          cur.hz = r.hz;
-        }
-        return runs;
-      }
-      function dayKey(t) {
-        const d = new Date(t);
-        d.setHours(0, 0, 0, 0);
-        return d.getTime();
-      }
-      function fmtMin(ms) {
-        const m = Math.round(ms / 60000);
-        return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
-      }
-      function ago(t) {
-        const s = (Date.now() - t) / 1000;
-        if (s < 60) return "just now";
-        if (s < 3600) return `${Math.round(s / 60)} min ago`;
-        if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-        const d = Math.round(s / 86400);
-        return d === 1 ? "yesterday" : `${d} days ago`;
-      }
-      function tempLevel(t) {
-        if (t === null) return null;
-        if (t >= cfg.danger || t < cfg.low - 8) return "critical";
-        if (t > cfg.high || t < cfg.low) return "warning";
-        return "good";
-      }
+async function fetchSpan(from, to) {
+  const jobs = [];
+  for (let a = from; a < to; a += WINDOW_MS) jobs.push([a, Math.min(a + WINDOW_MS, to)]);
+  for (let i = 0; i < jobs.length; i += 4) {            // 4 requests at a time
+    $('loading').textContent = `Loading history… ${Math.round(100 * i / jobs.length)}%`;
+    await Promise.all(jobs.slice(i, i + 4).map(([a, b]) => fetchWindow(a, b)));
+  }
+  $('loading').textContent = '';
+}
 
-      // ---------------------------------------------------------------- rendering
-      function render() {
-        const now = Date.now();
-        const all = sorted(0);
-        const from = now - rangeDays * DAY;
-        const list = all.filter((r) => r.t >= from);
-        const latest = all[all.length - 1];
-        const lastTemp = [...all].reverse().find((r) => r.temp !== null);
+async function load() {
+  if (cfg.demo) { if (!rows.size) makeDemoData(); lastError = null; return; }
+  const now = Date.now(), want = now - rangeDays * DAY;
+  try {
+    if (loadedFrom === null) { await fetchSpan(want, now + 60000); loadedFrom = want; }
+    else {
+      if (want < loadedFrom) { await fetchSpan(want, loadedFrom); loadedFrom = want; }
+      const newest = Math.max(...[...rows.values()].map(r => r.t), now - HOUR);
+      await fetchWindow(newest - 60000, now + 60000);
+    }
+    lastError = null;
+  } catch (e) { lastError = e.message === 'channel-not-found' ? 'channel' : 'network'; $('loading').textContent = ''; }
+}
 
-        // live pill
-        const online = latest && now - latest.t < OFFLINE_MS;
-        $("liveDot").className =
-          "dot " + (lastError ? "bad" : online ? "ok" : "bad");
-        $("liveText").textContent = lastError
-          ? "Cannot reach ThingSpeak"
-          : !latest
-            ? "No data yet"
-            : online
-              ? `Live · updated ${ago(latest.t)}`
-              : `Gateway offline · last data ${ago(latest.t)}`;
+// ---------------------------------------------------------------- demo data (clearly labelled on screen)
+function makeDemoData() {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const now = Date.now(), step = 60000, start = now - 90 * DAY;
+  const day0 = new Date(start); day0.setHours(0, 0, 0, 0);
+  const sessions = [];                         // [start, end, node]
+  for (let d = day0.getTime(); d < now; d += DAY) {
+    if (rnd() < 0.22) continue;                // some days off
+    const s = d + (17 + rnd() * 4) * HOUR, len = (12 + rnd() * 55) * 60000;
+    sessions.push([s, s + len, 1 + Math.floor(rnd() * (rnd() < 0.7 ? 1 : 3))]);
+    if (rnd() < 0.25) { const s2 = d + (9 + rnd() * 3) * HOUR; sessions.push([s2, s2 + (10 + rnd() * 25) * 60000, 1]); }
+  }
+  sessions.push([now - 25 * 60000, now + HOUR, 1]);   // a session happening right now
+  let id = 1;
+  for (let t = start; t <= now; t += step) {
+    const h = new Date(t).getHours() + new Date(t).getMinutes() / 60;
+    const daysAgo = (now - t) / DAY;
+    let temp = 26 + 3.2 * Math.sin((h - 9) / 24 * 2 * Math.PI) + 1.5 * Math.sin(t / (5 * DAY)) + (rnd() - 0.5) * 0.4;
+    if (daysAgo < 1.2 && h > 12 && h < 17) temp += 6;           // a hot afternoon to show the warning band
+    const ses = sessions.find(s => t >= s[0] && t < s[1]);
+    const sun = Math.max(0, Math.sin((h - 6) / 12 * Math.PI));          // daylight curve
+    const lamp = (h >= 18.5 && h < 23.5) ? 0.38 : 0;                      // room lamp in the evening
+    const light = +(Math.min(0.98, Math.max(0.03, 0.05 + 0.55 * sun * (0.7 + 0.3 * Math.sin(t / (3 * DAY))) + lamp
+      + (daysAgo < 1.2 && h > 12 && h < 17 ? 0.35 : 0) + (rnd() - 0.5) * 0.03))).toFixed(3);
+    const r = { id: id++, t, temp: +temp.toFixed(2), light, onStand: ses ? 0 : 1, hz: null, cents: null, string: null, moving: null, node: null };
+    if (ses && t - ses[0] < 6 * 60000) {        // tune up during the first minutes of a session
+      const k = Math.min(5, Math.floor((t - ses[0]) / 60000));
+      const s = (rnd() < 0.85) ? k : Math.floor(rnd() * 6);
+      r.string = s; r.node = ses[2]; r.moving = rnd() < 0.2 ? 1 : 0;
+      r.cents = +((rnd() < 0.8 ? (rnd() - 0.5) * 3.6 : (rnd() - 0.5) * 30)).toFixed(1);
+      r.hz = +(([82.41, 110, 146.83, 196, 246.94, 329.63][s]) * Math.pow(2, r.cents / 1200)).toFixed(2);
+    }
+    rows.set(r.id, r);
+  }
+  loadedFrom = start;
+}
 
-        // node selector
-        const runsAll = tunings(all);
-        const nodeIds = [...new Set(runsAll.map((r) => r.node))].sort(
-          (a, b) => a - b,
-        );
-        const sel = $("nodeSel");
-        if (sel.options.length - 1 !== nodeIds.length) {
-          sel.innerHTML =
-            '<option value="all">All nodes</option>' +
-            nodeIds
-              .map((n) => `<option value="${n}">Node ${n}</option>`)
-              .join("");
-          sel.value = nodeIds.includes(+nodeFilter) ? nodeFilter : "all";
-        }
-        const byNode = (r) => nodeFilter === "all" || r.node === +nodeFilter;
-        const runs = tunings(list).filter(byNode);
+// ---------------------------------------------------------------- calculations
+function sorted(from) { return [...rows.values()].filter(r => r.t >= from).sort((a, b) => a.t - b.t); }
 
-        // ---- tiles
-        const tl = tempLevel(lastTemp ? lastTemp.temp : null);
-        $("tTemp").textContent = lastTemp
-          ? `${lastTemp.temp.toFixed(1)} °C`
-          : "–";
-        $("tTempNote").innerHTML = !lastTemp
-          ? "No temperature yet"
-          : `<span class="status ${tl}">${tl === "good" ? "✓ Comfortable" : tl === "warning" ? "⚠ Not ideal" : "⛔ Too " + (lastTemp.temp >= cfg.danger ? "hot" : "cold")}</span> · ideal ${cfg.low}–${cfg.high} °C`;
+// Practice = time the guitar was off the stand, summed between consecutive uploads.
+function practiceSlices(list, now) {
+  const out = [];   // [time, ms]
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].onStand !== 0) continue;
+    const next = i + 1 < list.length ? list[i + 1].t : now;
+    out.push([list[i].t, Math.min(next - list[i].t, MAX_GAP_MS)]);
+  }
+  return out;
+}
+function countSessions(list) {
+  let n = 0, prevOff = false, prevT = 0;
+  for (const r of list) {
+    const off = r.onStand === 0;
+    if (off && (!prevOff || r.t - prevT > 5 * 60000)) n++;
+    prevOff = off; prevT = r.t;
+  }
+  return n;
+}
+// One "tuning" = consecutive uploads for the same string from the same node (gap under 90 s).
+function tunings(list) {
+  const runs = []; let cur = null;
+  for (const r of list) {
+    if (r.string === null || r.string < 0 || r.string > 5) continue;
+    if (cur && cur.string === r.string && cur.node === r.node && r.t - cur.end < 90000) {
+      cur.end = r.t; cur.last = r.cents; if (Math.abs(r.cents) <= IN_TUNE_CENTS) cur.ok = true;
+    } else {
+      cur = { string: r.string, node: r.node, start: r.t, end: r.t, last: r.cents, hz: r.hz, ok: Math.abs(r.cents) <= IN_TUNE_CENTS };
+      runs.push(cur);
+    }
+    cur.hz = r.hz;
+  }
+  return runs;
+}
+function dayKey(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); }
+function fmtMin(ms) { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; }
+function ago(t) {
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return 'just now'; if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`; const d = Math.round(s / 86400); return d === 1 ? 'yesterday' : `${d} days ago`;
+}
+// Brightness in % (0 = dark, 100 = brightest the sensor can read).
+// The gateway sends field3 as 0..1 (src/gateway/room_sensors.c). Older uploads held the raw ADC value,
+// which rises as the room gets darker (the photoresistor's resistance goes up), so those are flipped.
+function bright(v) { if (v === null) return null; return v > 1 ? 100 * (1 - Math.min(v, LIGHT_MAX) / LIGHT_MAX) : 100 * v; }
+function lightWord(p) { return p < 10 ? 'Dark' : p < 35 ? 'Dim' : p < VERY_BRIGHT ? 'Bright' : 'Very bright'; }
+function tempLevel(t) {
+  if (t === null) return null;
+  if (t >= cfg.danger || t < cfg.low - 8) return 'critical';
+  if (t > cfg.high || t < cfg.low) return 'warning';
+  return 'good';
+}
 
-        let offSince = null;
-        if (latest && latest.onStand === 0) {
-          offSince = latest.t;
-          for (let i = all.length - 1; i >= 0 && all[i].onStand === 0; i--)
-            offSince = all[i].t;
-        }
-        $("tStand").textContent = !latest
-          ? "–"
-          : latest.onStand === 0
-            ? "Being played"
-            : "On the stand";
-        $("tStandNote").textContent = !latest
-          ? "–"
-          : offSince
-            ? `Off the stand for ${fmtMin(now - offSince)}`
-            : "Resting safely";
 
-        const todayMs = practiceSlices(
-          all.filter((r) => r.t >= dayKey(now)),
-          now,
-        ).reduce((s, x) => s + x[1], 0);
-        const pct = Math.min(100, (100 * todayMs) / (cfg.goal * 60000));
-        $("tToday").textContent = fmtMin(todayMs);
-        $("tTodayNote").textContent =
-          pct >= 100
-            ? `🎉 Goal of ${cfg.goal} min reached`
-            : `${Math.max(0, Math.round(cfg.goal - todayMs / 60000))} min left to reach your ${cfg.goal} min goal`;
-        $("tTodayBar").style.width = pct + "%";
-        $("tTodayBar").style.background =
-          pct >= 100 ? "var(--good)" : "var(--blue)";
+// ---------------------------------------------------------------- small drawing helpers
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-        const lastRun = runsAll.filter(byNode).pop();
-        $("tTune").textContent = lastRun
-          ? `${STRINGS[lastRun.string].id} ${lastRun.ok ? "✓" : ""}`
-          : "–";
-        $("tTuneNote").textContent = lastRun
-          ? `${lastRun.ok ? "In tune" : `${Math.abs(lastRun.last).toFixed(1)} cents ${lastRun.last < 0 ? "flat" : "sharp"}`} · node ${lastRun.node} · ${ago(lastRun.end)}`
-          : "No tuning yet";
+// One ring: a faint track plus a gradient arc that fills clockwise from the top.
+function ringSvg(cx, r, width, pct, from, to, id) {
+  const c = 2 * Math.PI * r, p = Math.max(0, Math.min(1, pct));
+  return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs>
+    <circle cx="${cx}" cy="${cx}" r="${r}" stroke="${from}" stroke-opacity=".18" stroke-width="${width}"/>
+    <circle class="arc" cx="${cx}" cy="${cx}" r="${r}" stroke="url(#${id})" stroke-width="${width}"
+      stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p) + (p > 0 ? 0 : 0.001)}" transform="rotate(-90 ${cx} ${cx})"/>`;
+}
 
-        // ---- practice chart
-        const hourly = rangeDays === 1;
-        const buckets = [];
-        if (hourly) {
-          const h0 = Math.floor(now / HOUR) * HOUR;
-          for (let i = 23; i >= 0; i--) buckets.push(h0 - i * HOUR);
-        } else {
-          const d0 = dayKey(now);
-          for (let i = rangeDays - 1; i >= 0; i--)
-            buckets.push(dayKey(d0 - i * DAY + 12 * HOUR));
-        }
-        const sums = new Map(buckets.map((b) => [b, 0]));
-        for (const [t, ms] of practiceSlices(list, now)) {
-          const k = hourly ? Math.floor(t / HOUR) * HOUR : dayKey(t);
-          if (sums.has(k)) sums.set(k, sums.get(k) + ms);
-        }
-        const mins = buckets.map((b) => +(sums.get(b) / 60000).toFixed(1));
-        const labels = buckets.map((b) => {
-          const d = new Date(b);
-          if (hourly)
-            return d.toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            });
-          const date = d.toLocaleDateString([], {
-            day: "numeric",
-            month: "short",
-          });
-          return rangeDays <= 7
-            ? `${d.toLocaleDateString([], { weekday: "short" })} ${date}`
-            : date;
-        });
-        drawPractice(labels, mins, hourly);
+function sparkSvg(points, color) {
+  if (points.length < 2) return '';
+  const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys) - 0.3, y1 = Math.max(...ys) + 0.3;
+  const P = points.map(([x, y]) => [((x - x0) / (x1 - x0 || 1)) * 146 + 2, 48 - ((y - y0) / (y1 - y0 || 1)) * 44]);
+  const line = P.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
+  return `<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".35"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+    <polygon points="2,50 ${line} 148,50" fill="url(#sg)"/>
+    <polyline points="${line}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${P[P.length - 1][0]}" cy="${P[P.length - 1][1]}" r="3.5" fill="${color}"/>`;
+}
 
-        const total = mins.reduce((a, b) => a + b, 0);
-        $("sTotal").textContent = fmtMin(total * 60000);
-        $("sAvg").textContent = hourly
-          ? "–"
-          : fmtMin((total / rangeDays) * 60000);
-        $("sGoalDays").textContent = hourly
-          ? todayMs >= cfg.goal * 60000
-            ? "Today ✓"
-            : "Not yet"
-          : `${mins.filter((m) => m >= cfg.goal).length} of ${rangeDays}`;
-        $("sSessions").textContent = countSessions(list);
-        let streak = 0;
-        const dayMap = new Map();
-        for (const [t, ms] of practiceSlices(all, now))
-          dayMap.set(dayKey(t), (dayMap.get(dayKey(t)) || 0) + ms);
-        // Days in a row with at least 5 min of practice. Today still counts as "in progress" if empty.
-        let d = dayKey(now);
-        if ((dayMap.get(d) || 0) < 5 * 60000) d = dayKey(d - 12 * HOUR);
-        while ((dayMap.get(d) || 0) >= 5 * 60000) {
-          streak++;
-          d = dayKey(d - 12 * HOUR);
-        }
-        $("sStreak").textContent = streak + (streak === 1 ? " day" : " days");
+// ---------------------------------------------------------------- rendering
+function render() {
+  const now = Date.now();
+  const all = sorted(0);
+  const from = now - rangeDays * DAY;
+  const list = all.filter(r => r.t >= from);
+  const latest = all[all.length - 1];
+  const lastTemp = [...all].reverse().find(r => r.temp !== null);
+  const todayRows = all.filter(r => r.t >= dayKey(now));
 
-        // ---- strings
-        const maxCount = Math.max(
-          1,
-          ...STRINGS.map((_, i) => runs.filter((r) => r.string === i).length),
-        );
-        $("strings").innerHTML = STRINGS.map((s, i) => {
-          const mine = runs.filter((r) => r.string === i),
-            ok = mine.filter((r) => r.ok).length;
-          const lastT = mine.length ? mine[mine.length - 1].end : null;
-          return `<div class="srow" title="${s.id}: tuned ${mine.length} times, reached in tune ${ok} times">
-      <div class="name"><b>${s.id}</b><span>${s.name}</span></div>
-      <div class="track"><i style="width:${(100 * mine.length) / maxCount}%"></i></div>
-      <div class="stat">${mine.length} ${mine.length === 1 ? "time" : "times"}${mine.length ? ` · ${Math.round((100 * ok) / mine.length)}% ✓` : ""}
-        <span>${lastT ? "last " + ago(lastT) : "not tuned in this period"}</span></div></div>`;
-        }).join("");
+  $('today').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 
-        // ---- temperature chart
-        const temps = list.filter((r) => r.temp !== null);
-        let points = [];
-        if (rangeDays === 1) {
-          for (let i = 0; i < temps.length; i++) {
-            if (i && temps[i].t - temps[i - 1].t > 10 * 60000)
-              points.push({ x: temps[i - 1].t + 1, y: null }); // break the line over gaps
-            points.push({ x: temps[i].t, y: temps[i].temp });
-          }
-        } else {
-          // hourly averages keep the chart fast over weeks
-          const step = rangeDays <= 7 ? HOUR : 3 * HOUR,
-            agg = new Map();
-          for (const r of temps) {
-            const k = Math.floor(r.t / step) * step;
-            const a = agg.get(k) || [0, 0];
-            a[0] += r.temp;
-            a[1]++;
-            agg.set(k, a);
-          }
-          let prev = null;
-          for (const k of [...agg.keys()].sort((a, b) => a - b)) {
-            if (prev !== null && k - prev > step)
-              points.push({ x: prev + step, y: null });
-            points.push({
-              x: k + step / 2,
-              y: +(agg.get(k)[0] / agg.get(k)[1]).toFixed(2),
-            });
-            prev = k;
-          }
-        }
-        // If the channel is newer than the chosen range, start the axis at the first reading instead of leaving it empty.
-        const firstT = temps.length ? temps[0].t : from;
-        drawTemp(points, Math.max(from, firstT - (now - firstT) * 0.05), now);
-        if (temps.length) {
-          const v = temps.map((r) => r.temp);
-          $("sTmin").textContent = Math.min(...v).toFixed(1) + " °C";
-          $("sTmax").textContent = Math.max(...v).toFixed(1) + " °C";
-          $("sTavg").textContent =
-            (v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) + " °C";
-          let outMs = 0;
-          for (let i = 0; i < temps.length - 1; i++)
-            if (tempLevel(temps[i].temp) !== "good")
-              outMs += Math.min(temps[i + 1].t - temps[i].t, MAX_GAP_MS);
-          $("sTout").textContent = fmtMin(outMs);
-        } else
-          ["sTmin", "sTmax", "sTavg", "sTout"].forEach(
-            (id) => ($(id).textContent = "–"),
-          );
+  // live pill
+  const online = latest && now - latest.t < OFFLINE_MS;
+  $('liveDot').className = 'dot ' + (lastError ? 'bad' : online ? 'ok' : 'bad');
+  $('liveText').textContent = lastError ? 'Cannot reach ThingSpeak'
+    : !latest ? 'No data yet' : online ? `Live · ${ago(latest.t)}` : `Gateway offline · ${ago(latest.t)}`;
 
-        // ---- nodes table
-        const runsNodes = tunings(list);
-        const ids = [...new Set(runsNodes.map((r) => r.node))].sort(
-          (a, b) => a - b,
-        );
-        $("nodes").innerHTML = ids.length
-          ? ids
-              .map((n) => {
-                const mine = runsNodes.filter((r) => r.node === n),
-                  last = mine[mine.length - 1];
-                const fresh = now - last.end < 10 * 60000;
-                return `<tr><td><b>Node ${n}</b></td><td>${STRINGS[last.string].id} at ${last.hz ? last.hz.toFixed(1) + " Hz" : "–"} · ${ago(last.end)}</td>
-      <td>${mine.length}</td><td>${Math.round((100 * mine.filter((r) => r.ok).length) / mine.length)}%</td>
-      <td><span class="status ${fresh ? "good" : ""}">${fresh ? "● Active" : "○ Idle"}</span></td></tr>`;
-              })
-              .join("")
-          : `<tr><td colspan="5" class="sub">No tuning readings in this period. Pluck a string near a node to see it here.</td></tr>`;
+  // node selector
+  const runsAll = tunings(all);
+  const nodeIds = [...new Set(runsAll.map(r => r.node))].sort((a, b) => a - b);
+  const sel = $('nodeSel');
+  if (sel.options.length - 1 !== nodeIds.length) {
+    sel.innerHTML = '<option value="all">All nodes</option>' + nodeIds.map(n => `<option value="${n}">Node ${n}</option>`).join('');
+    sel.value = nodeIds.includes(+nodeFilter) ? nodeFilter : 'all';
+  }
+  const byNode = r => nodeFilter === 'all' || r.node === +nodeFilter;
+  const runs = tunings(list).filter(byNode);
 
-        renderAlerts({
-          now,
-          latest,
-          lastTemp,
-          offSince,
-          all,
-          runsAll,
-          todayMs,
-        });
-      }
+  // ---- today's rings
+  const todayMs = practiceSlices(todayRows, now).reduce((s, x) => s + x[1], 0);
+  const todayRuns = tunings(todayRows).filter(byNode);
+  const stringsOk = new Set(todayRuns.filter(r => r.ok).map(r => r.string)).size;
+  const todayTemps = todayRows.filter(r => r.temp !== null);
+  const comfort = todayTemps.length ? todayTemps.filter(r => tempLevel(r.temp) === 'good').length / todayTemps.length : 0;
+  $('rings').innerHTML =
+    ringSvg(105, 92, 22, todayMs / (cfg.goal * 60000), css('--practice'), css('--practice2'), 'g1') +
+    ringSvg(105, 66, 22, stringsOk / 6, css('--strings'), css('--strings2'), 'g2') +
+    ringSvg(105, 40, 22, comfort, css('--comfort'), css('--comfort2'), 'g3');
+  $('rPractice').innerHTML = `${Math.round(todayMs / 60000)}<small>/${cfg.goal} min</small>${todayMs >= cfg.goal * 60000 ? ' 🎉' : ''}`;
+  $('rStrings').innerHTML = `${stringsOk}<small>/6 strings</small>`;
+  $('rComfort').innerHTML = todayTemps.length ? `${Math.round(comfort * 100)}<small>% of today</small>` : '–';
 
-      function renderAlerts({
-        now,
-        latest,
-        lastTemp,
-        offSince,
-        all,
-        runsAll,
-        todayMs,
-      }) {
-        const a = [];
-        const add = (level, icon, title, text) =>
-          a.push({ level, icon, title, text });
-        if (lastError === "channel")
-          add(
-            "critical",
-            "⛔",
-            "Channel not found",
-            "Check the Channel ID and Read API Key in ⚙ Settings.",
-          );
-        else if (lastError === "network")
-          add(
-            "serious",
-            "📡",
-            "Cannot reach ThingSpeak",
-            "Check this computer's internet connection. The page will keep trying every 20 seconds.",
-          );
-        if (!lastError && !latest)
-          add(
-            "info",
-            "ℹ",
-            "No data yet",
-            "Power on the gateway. Its first upload appears here within about 20 seconds.",
-          );
-        if (latest && now - latest.t >= OFFLINE_MS)
-          add(
-            "serious",
-            "🔌",
-            `Gateway offline since ${new Date(latest.t).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`,
-            "Check that the gateway has power and that the phone hotspot it uses is turned on.",
-          );
-        if (lastTemp) {
-          const t = lastTemp.temp;
-          if (t >= cfg.danger)
-            add(
-              "critical",
-              "🔥",
-              `Too hot for your guitar: ${t.toFixed(1)} °C`,
-              "Move the guitar into its case or a cooler room now. Heat can soften the glue and bend the neck.",
-            );
-          else if (t > cfg.high)
-            add(
-              "warning",
-              "🌡",
-              `Room is warm: ${t.toFixed(1)} °C`,
-              `Keep the guitar out of direct sun and away from heaters. Comfortable is ${cfg.low}–${cfg.high} °C.`,
-            );
-          else if (t < cfg.low - 8)
-            add(
-              "critical",
-              "🥶",
-              `Too cold for your guitar: ${t.toFixed(1)} °C`,
-              "Cold makes the wood and finish crack. Let the guitar warm up slowly in its case before playing.",
-            );
-          else if (t < cfg.low)
-            add(
-              "warning",
-              "🌡",
-              `Room is cool: ${t.toFixed(1)} °C`,
-              "Expect the strings to go sharp. Re-tune after the guitar warms up.",
-            );
-          if (
-            latest &&
-            now - lastTemp.t > 5 * 60000 &&
-            now - latest.t < OFFLINE_MS
-          )
-            add(
-              "warning",
-              "🌡",
-              "Temperature sensor is not reporting",
-              "Check the DS18B20 temperature sensor wire on gateway pin 4.",
-            );
-        }
-        if (offSince && now - offSince > 2 * HOUR)
-          add(
-            "warning",
-            "🎸",
-            `Guitar off the stand for ${fmtMin(now - offSince)}`,
-            "If you have finished playing, put it back on the stand so it stays safe.",
-          );
-        const sinceTuned = STRINGS.map((s, i) => {
-          const r = runsAll.filter((x) => x.string === i).pop();
-          return [s.id, r ? r.end : null];
-        })
-          .filter(([, t]) => t === null || now - t > 7 * DAY)
-          .map(([id]) => id);
-        if (latest && sinceTuned.length && sinceTuned.length < 6)
-          add(
-            "info",
-            "🎵",
-            `Not tuned for over a week: ${sinceTuned.join(", ")}`,
-            "Strings drift as the room changes. Give them a quick check next time you play.",
-          );
-        if (latest && !lastError && a.length === 0)
-          add(
-            "good",
-            "✅",
-            "Everything looks good",
-            todayMs >= cfg.goal * 60000
-              ? "Room is comfortable and you reached today's practice goal."
-              : "Room is comfortable for the guitar and all strings were tuned recently.",
-          );
-        const order = { critical: 0, serious: 1, warning: 2, info: 3, good: 4 };
-        a.sort((x, y) => order[x.level] - order[y.level]);
-        $("alerts").innerHTML = a
-          .map(
-            (x) =>
-              `<div class="alert ${x.level}" role="${x.level === "critical" ? "alert" : "status"}"><div class="icon">${x.icon}</div><div><b>${x.title}</b><span>${x.text}</span></div></div>`,
-          )
-          .join("");
-        document.title =
-          (a[0] && (a[0].level === "critical" || a[0].level === "serious")
-            ? "⚠ "
-            : "") + "TuneBot Dashboard";
-      }
+  // ---- room tile
+  const tl = tempLevel(lastTemp ? lastTemp.temp : null);
+  $('tTemp').innerHTML = lastTemp ? `${lastTemp.temp.toFixed(1)}<small>°C</small>` : '–';
+  const tag = $('tTempTag');
+  tag.className = 'tag ' + (tl || 'idle');
+  tag.textContent = !lastTemp ? 'No reading yet' : tl === 'good' ? `✓ Comfortable · ideal ${cfg.low}–${cfg.high} °C`
+    : tl === 'warning' ? `⚠ Not ideal · ideal ${cfg.low}–${cfg.high} °C` : `⛔ Too ${lastTemp.temp >= cfg.danger ? 'hot' : 'cold'} for the guitar`;
+  const sparkPts = all.filter(r => r.temp !== null && r.t > now - 6 * HOUR).map(r => [r.t, r.temp]);
+  const step = Math.max(1, Math.floor(sparkPts.length / 60));
+  $('spark').innerHTML = sparkSvg(sparkPts.filter((_, i) => i % step === 0 || i === sparkPts.length - 1), css('--comfort'));
 
-      // ---------------------------------------------------------------- charts
-      function baseOptions() {
-        Chart.defaults.color = css("--muted");
-        Chart.defaults.font.family =
-          'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-        return {
-          responsive: true,
-          maintainAspectRatio: false,
-          animation: false,
-          interaction: { mode: "index", intersect: false },
-          plugins: { legend: { display: false } },
-        };
-      }
-      // Draws a dashed horizontal line (practice goal) or shaded bands (temperature ranges) behind the data.
-      const guides = {
-        id: "guides",
-        beforeDatasetsDraw(chart, _, o) {
-          const {
-            ctx,
-            chartArea: a,
-            scales: { y },
-          } = chart;
-          ctx.save();
-          for (const b of o.bands || []) {
-            const top = y.getPixelForValue(Math.min(b.to, y.max)),
-              bottom = y.getPixelForValue(Math.max(b.from, y.min));
-            if (bottom > top) {
-              ctx.fillStyle = b.color;
-              ctx.fillRect(a.left, top, a.right - a.left, bottom - top);
-            }
-          }
-          ctx.restore();
-        },
-        afterDatasetsDraw(chart, _, o) {
-          const {
-            ctx,
-            chartArea: a,
-            scales: { y },
-          } = chart;
-          ctx.save();
-          for (const l of o.lines || []) {
-            const py = y.getPixelForValue(l.value);
-            if (py < a.top || py > a.bottom) continue;
-            ctx.strokeStyle = l.color;
-            ctx.setLineDash([6, 4]);
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.moveTo(a.left, py);
-            ctx.lineTo(a.right, py);
-            ctx.stroke();
-            ctx.setLineDash([]);
-            ctx.font = "12px system-ui";
-            ctx.textAlign = "left";
-            const w = ctx.measureText(l.label).width + 8; // label on a small card so bars never hide it
-            ctx.fillStyle = css("--card");
-            ctx.fillRect(a.left + 4, py - 18, w, 15);
-            ctx.fillStyle = l.color;
-            ctx.fillText(l.label, a.left + 8, py - 6);
-          }
-          ctx.restore();
-        },
-      };
+  // ---- light (inside the room card)
+  const lastLight = [...all].reverse().find(r => r.light !== null);
+  const lp = lastLight ? bright(lastLight.light) : null;
+  $('tLight').textContent = lastLight ? `${Math.round(lp)}% · ${lightWord(lp)}` : '–';
+  $('tLightBar').style.width = (lp || 0) + '%';
 
-      function drawPractice(labels, mins, hourly) {
-        const goal = hourly ? null : cfg.goal;
-        const grid = css("--line");
-        const opts = baseOptions();
-        Object.assign(opts.plugins, {
-          guides: {
-            lines: goal
-              ? [
-                  {
-                    value: goal,
-                    color: css("--muted"),
-                    label: `Goal ${goal} min`,
-                  },
-                ]
-              : [],
-          },
-          tooltip: {
-            callbacks: {
-              label: (c) =>
-                ` ${fmtMin(c.raw * 60000)} practised${goal && c.raw >= goal ? " ✓ goal reached" : ""}`,
-            },
-          },
-        });
-        opts.scales = {
-          x: {
-            grid: { display: false },
-            ticks: {
-              maxRotation: 0,
-              autoSkip: true,
-              maxTicksLimit: hourly ? 8 : 10,
-            },
-          },
-          y: {
-            beginAtZero: true,
-            suggestedMax: hourly ? 30 : (goal || 30) * 1.3,
-            grid: { color: grid },
-            border: { display: false },
-            title: { display: true, text: "minutes" },
-          },
-        };
-        const data = {
-          labels,
-          datasets: [
-            {
-              data: mins,
-              borderRadius: { topLeft: 4, topRight: 4 },
-              borderSkipped: "bottom",
-              backgroundColor: mins.map((m) =>
-                goal && m >= goal ? css("--aqua") : css("--blue"),
-              ),
-              maxBarThickness: 34,
-            },
-          ],
-        };
-        if (practiceChart) {
-          practiceChart.data = data;
-          practiceChart.options = opts;
-          practiceChart.update();
-        } else
-          practiceChart = new Chart($("practiceChart"), {
-            type: "bar",
-            data,
-            options: opts,
-            plugins: [guides],
-          });
-      }
+  // ---- guitar tile
+  let offSince = null;
+  if (latest && latest.onStand === 0) { offSince = latest.t; for (let i = all.length - 1; i >= 0 && all[i].onStand === 0; i--) offSince = all[i].t; }
+  $('tStand').textContent = !latest ? '–' : offSince ? 'Playing' : 'On the stand';
+  $('tStandTag').className = 'tag ' + (offSince ? 'good' : 'idle');
+  $('tStandTag').textContent = !latest ? '' : offSince ? `● ${fmtMin(now - offSince)} so far` : 'Resting safely';
+  const lastRun = runsAll.filter(byNode).pop();
+  $('tTune').textContent = lastRun ? `${STRINGS[lastRun.string].id} ${lastRun.ok ? '✓' : ''}` : '–';
+  $('tTuneNote').textContent = lastRun
+    ? `${lastRun.ok ? 'in tune' : `${Math.abs(lastRun.last).toFixed(1)} cents ${lastRun.last < 0 ? 'flat' : 'sharp'}`} · node ${lastRun.node} · ${ago(lastRun.end)}`
+    : 'none yet';
 
-      function drawTemp(points, from, to) {
-        const ys = points.filter((p) => p.y !== null).map((p) => p.y);
-        const lo = Math.min(cfg.low - 3, ...ys) - 1,
-          hi = Math.max(cfg.danger + 2, ...ys) + 1;
-        const opts = baseOptions();
-        const span = to - from;
-        Object.assign(opts.plugins, {
-          guides: {
-            bands: [
-              { from: -100, to: cfg.low - 8, color: css("--band-bad") },
-              { from: cfg.low - 8, to: cfg.low, color: css("--band-warn") },
-              { from: cfg.low, to: cfg.high, color: css("--band-good") },
-              { from: cfg.high, to: cfg.danger, color: css("--band-warn") },
-              { from: cfg.danger, to: 200, color: css("--band-bad") },
-            ],
-            lines: [
-              {
-                value: cfg.danger,
-                color: css("--critical"),
-                label: `Danger ${cfg.danger} °C`,
-              },
-            ],
-          },
-          tooltip: {
-            callbacks: {
-              title: (c) =>
-                new Date(c[0].raw.x).toLocaleString([], {
-                  weekday: "short",
-                  day: "numeric",
-                  month: "short",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                }),
-              label: (c) => {
-                const l = tempLevel(c.raw.y);
-                return ` ${c.raw.y.toFixed(1)} °C · ${l === "good" ? "comfortable" : l === "warning" ? "not ideal" : "risk of damage"}`;
-              },
-            },
-          },
-        });
-        opts.scales = {
-          x: {
-            type: "linear",
-            min: from,
-            max: to,
-            grid: { display: false },
-            ticks: {
-              maxRotation: 0,
-              maxTicksLimit: 8,
-              callback: (v) =>
-                span <= DAY
-                  ? new Date(v).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
-                  : new Date(v).toLocaleDateString([], {
-                      day: "numeric",
-                      month: "short",
-                    }),
-            },
-          },
-          y: {
-            min: Math.floor(lo),
-            max: Math.ceil(hi),
-            grid: { color: css("--line") },
-            border: { display: false },
-            ticks: { callback: (v) => v + " °C" },
-          },
-        };
-        const data = {
-          datasets: [
-            {
-              data: points,
-              borderColor: css("--orange"),
-              borderWidth: 2,
-              pointRadius: 0,
-              pointHoverRadius: 5,
-              pointHoverBackgroundColor: css("--orange"),
-              pointHoverBorderColor: css("--card"),
-              pointHoverBorderWidth: 2,
-              tension: 0.25,
-              spanGaps: false,
-            },
-          ],
-        };
-        if (tempChart) {
-          tempChart.data = data;
-          tempChart.options = opts;
-          tempChart.update();
-        } else
-          tempChart = new Chart($("tempChart"), {
-            type: "line",
-            data,
-            options: opts,
-            plugins: [guides],
-          });
-      }
+  // ---- practice chart
+  const hourly = rangeDays === 1;
+  const buckets = [];
+  if (hourly) { const h0 = Math.floor(now / HOUR) * HOUR; for (let i = 23; i >= 0; i--) buckets.push(h0 - i * HOUR); }
+  else { const d0 = dayKey(now); for (let i = rangeDays - 1; i >= 0; i--) buckets.push(dayKey(d0 - i * DAY + 12 * HOUR)); }
+  const sums = new Map(buckets.map(b => [b, 0]));
+  for (const [t, ms] of practiceSlices(list, now)) {
+    const k = hourly ? Math.floor(t / HOUR) * HOUR : dayKey(t);
+    if (sums.has(k)) sums.set(k, sums.get(k) + ms);
+  }
+  const mins = buckets.map(b => +(sums.get(b) / 60000).toFixed(1));
+  const labels = buckets.map(b => { const d = new Date(b);
+    if (hourly) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (rangeDays <= 7) return d.toLocaleDateString('en-GB', { weekday: 'short' });
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); });
+  drawPractice(labels, mins, hourly, buckets);
 
-      // ---------------------------------------------------------------- page wiring
-      function showSetup(show) {
-        $("setup").classList.toggle("hidden", !show);
-        $("dash").classList.toggle("hidden", show);
-        $("cfgChannel").value = cfg.demo ? "" : cfg.channel || "";
-        $("cfgKey").value = cfg.demo ? "" : cfg.key || "";
-        $("cfgGoal").value = cfg.goal;
-        $("cfgLow").value = cfg.low;
-        $("cfgHigh").value = cfg.high;
-        $("cfgDanger").value = cfg.danger;
-        $("cancelBtn").classList.toggle("hidden", !(cfg.channel || cfg.demo));
-        $("setupError").textContent = "";
-      }
-      function readLimits() {
-        cfg.goal = Math.max(1, +$("cfgGoal").value || 30);
-        cfg.low = +$("cfgLow").value;
-        cfg.high = +$("cfgHigh").value;
-        cfg.danger = +$("cfgDanger").value;
-        if (!(cfg.low < cfg.high && cfg.high < cfg.danger)) {
-          $("setupError").textContent =
-            "Temperatures must go up from left to right.";
-          return false;
-        }
-        return true;
-      }
-      async function start() {
-        localStorage.setItem("tunebot", JSON.stringify(cfg));
-        showSetup(false);
-        $("demoBanner").classList.toggle("hidden", !cfg.demo);
-        await load();
-        render();
-      }
-      $("saveBtn").onclick = () => {
-        if (!readLimits()) return;
-        const ch = $("cfgChannel").value.trim();
-        if (!/^\d+$/.test(ch)) {
-          $("setupError").textContent =
-            "The Channel ID is a number, for example 2712345.";
-          return;
-        }
-        const changed =
-          ch !== cfg.channel ||
-          $("cfgKey").value.trim() !== cfg.key ||
-          cfg.demo;
-        cfg.channel = ch;
-        cfg.key = $("cfgKey").value.trim();
-        cfg.demo = false;
-        if (changed) {
-          rows = new Map();
-          loadedFrom = null;
-        }
-        start();
-      };
-      $("demoBtn").onclick = () => {
-        if (!readLimits()) return;
-        if (!cfg.demo) {
-          rows = new Map();
-          loadedFrom = null;
-        }
-        cfg.demo = true;
-        start();
-      };
-      $("cancelBtn").onclick = () => showSetup(false);
-      $("settingsBtn").onclick = () => showSetup(true);
-      $("range").onclick = async (e) => {
-        const b = e.target.closest("button");
-        if (!b) return;
-        [...$("range").children].forEach((x) =>
-          x.classList.toggle("on", x === b),
-        );
-        rangeDays = +b.dataset.days;
-        render();
-        await load();
-        render();
-      };
-      $("nodeSel").onchange = (e) => {
-        nodeFilter = e.target.value;
-        render();
-      };
-      // Theme: Auto (follow the computer), Light or Dark. Saved in this browser.
-      const THEMES = { auto: "🌓 Auto", light: "☀ Light", dark: "🌙 Dark" };
-      function applyTheme(t) {
-        if (t === "auto") delete document.documentElement.dataset.theme;
-        else document.documentElement.dataset.theme = t;
-        $("themeBtn").textContent = THEMES[t];
-        localStorage.setItem("tunebot-theme", t);
-        practiceChart?.destroy();
-        tempChart?.destroy();
-        practiceChart = tempChart = null; // charts pick up the new colours
-        if (!$("dash").classList.contains("hidden")) render();
-      }
-      $("themeBtn").onclick = () => {
-        const k = Object.keys(THEMES);
-        applyTheme(
-          k[
-            (k.indexOf(localStorage.getItem("tunebot-theme") || "auto") + 1) % 3
-          ],
-        );
-      };
-      applyTheme(localStorage.getItem("tunebot-theme") || "auto");
-      window
-        .matchMedia("(prefers-color-scheme: light)")
-        .addEventListener("change", () =>
-          applyTheme(localStorage.getItem("tunebot-theme") || "auto"),
-        );
+  const total = mins.reduce((a, b) => a + b, 0);
+  $('sTotal').textContent = fmtMin(total * 60000);
+  $('sAvg').textContent = hourly ? '–' : fmtMin(total / rangeDays * 60000);
+  $('sGoalDays').textContent = hourly ? (todayMs >= cfg.goal * 60000 ? '1 / 1' : '0 / 1') : `${mins.filter(m => m >= cfg.goal).length} / ${rangeDays}`;
+  $('sSessions').textContent = countSessions(list);
+  const dayMap = new Map();
+  for (const [t, ms] of practiceSlices(all, now)) dayMap.set(dayKey(t), (dayMap.get(dayKey(t)) || 0) + ms);
+  // Days in a row with at least 5 min of practice. Today still counts as "in progress" if empty.
+  let streak = 0, d = dayKey(now);
+  if ((dayMap.get(d) || 0) < 5 * 60000) d = dayKey(d - 12 * HOUR);
+  while ((dayMap.get(d) || 0) >= 5 * 60000) { streak++; d = dayKey(d - 12 * HOUR); }
+  $('sStreak').textContent = streak + (streak === 1 ? ' day' : ' days');
 
-      if (cfg.channel || cfg.demo) start();
-      else showSetup(true);
-      setInterval(async () => {
-        if (!$("dash").classList.contains("hidden")) {
-          await load();
-          render();
-        }
-      }, REFRESH_MS);
-    </script>
-  </body>
+  // ---- practice calendar: 16 weeks, Monday on top
+  const weeks = 16, today0 = dayKey(now), dow = (new Date(today0).getDay() + 6) % 7;
+  const first = dayKey(today0 - ((weeks - 1) * 7 + dow) * DAY + 12 * HOUR);
+  const heat = [css('--heat0'), mix(0.3), mix(0.55), mix(0.8), css('--practice')];
+  function mix(a) { return `color-mix(in srgb, ${css('--practice')} ${a * 100}%, ${css('--heat0')})`; }
+  const level = m => m <= 0 ? 0 : m < cfg.goal / 2 ? 1 : m < cfg.goal ? 2 : m < cfg.goal * 2 ? 3 : 4;
+  let cells = '';
+  for (let i = 0; i < weeks * 7; i++) {
+    const day = dayKey(first + i * DAY + 12 * HOUR);
+    if (day > today0) { cells += '<i style="visibility:hidden"></i>'; continue; }
+    const m = (dayMap.get(day) || 0) / 60000;
+    const label = `${new Date(day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}: ${m ? fmtMin(m * 60000) : (loadedFrom !== null && day < dayKey(loadedFrom) ? 'not loaded (choose 3 months)' : 'no practice')}`;
+    cells += `<i style="background:${heat[level(m)]}${day === today0 ? ';outline:2px solid var(--text);outline-offset:-2px' : ''}" title="${esc(label)}"></i>`;
+  }
+  $('cal').innerHTML = cells;
+  $('calScale').innerHTML = heat.map(c => `<i style="background:${c}"></i>`).join('');
+
+  // ---- strings
+  $('strings').innerHTML = STRINGS.map((s, i) => {
+    const mine = runs.filter(r => r.string === i), ok = mine.filter(r => r.ok).length;
+    const pct = mine.length ? ok / mine.length : 0;
+    const lastT = mine.length ? mine[mine.length - 1].end : null;
+    return `<div class="scard" title="${s.name}: tuned ${mine.length} times, reached in tune ${ok} times">
+      <svg viewBox="0 0 84 84">${ringSvg(42, 34, 10, pct, css('--strings'), css('--strings2'), 'gs' + i)}
+        <text x="42" y="49" text-anchor="middle">${s.id}</text></svg>
+      <div class="n">${mine.length} ${mine.length === 1 ? 'tuning' : 'tunings'}${mine.length ? ` · ${Math.round(pct * 100)}%` : ''}</div>
+      <div class="s">${lastT ? ago(lastT) : 'not in this period'}</div></div>`;
+  }).join('');
+
+  // ---- temperature chart
+  const temps = list.filter(r => r.temp !== null);
+  let points = [];
+  if (rangeDays === 1) {
+    for (let i = 0; i < temps.length; i++) {
+      if (i && temps[i].t - temps[i - 1].t > 10 * 60000) points.push({ x: temps[i - 1].t + 1, y: null });  // break the line over gaps
+      points.push({ x: temps[i].t, y: temps[i].temp });
+    }
+  } else {   // hourly averages keep the chart fast over weeks
+    const stepT = rangeDays <= 7 ? HOUR : 3 * HOUR, agg = new Map();
+    for (const r of temps) { const k = Math.floor(r.t / stepT) * stepT; const a = agg.get(k) || [0, 0]; a[0] += r.temp; a[1]++; agg.set(k, a); }
+    let prev = null;
+    for (const k of [...agg.keys()].sort((a, b) => a - b)) {
+      if (prev !== null && k - prev > stepT) points.push({ x: prev + stepT, y: null });
+      points.push({ x: k + stepT / 2, y: +(agg.get(k)[0] / agg.get(k)[1]).toFixed(2) }); prev = k;
+    }
+  }
+  // If the channel is newer than the chosen range, start the axis at the first reading instead of leaving it empty.
+  const firstT = temps.length ? temps[0].t : from;
+  drawTemp(points, Math.max(from, firstT - (now - firstT) * 0.05), now);
+  if (temps.length) {
+    const v = temps.map(r => r.temp);
+    $('sTmin').textContent = Math.min(...v).toFixed(1) + '°';
+    $('sTmax').textContent = Math.max(...v).toFixed(1) + '°';
+    $('sTavg').textContent = (v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) + '°';
+    let outMs = 0;
+    for (let i = 0; i < temps.length - 1; i++) if (tempLevel(temps[i].temp) !== 'good') outMs += Math.min(temps[i + 1].t - temps[i].t, MAX_GAP_MS);
+    $('sTout').textContent = fmtMin(outMs);
+  } else ['sTmin', 'sTmax', 'sTavg', 'sTout'].forEach(id => $(id).textContent = '–');
+
+  // ---- light chart (same averaging as temperature)
+  const lights = list.filter(r => r.light !== null);
+  let lpts = [];
+  {
+    const stepL = rangeDays === 1 ? 10 * 60000 : rangeDays <= 7 ? HOUR : 3 * HOUR, agg = new Map();
+    for (const r of lights) { const k = Math.floor(r.t / stepL) * stepL; const a = agg.get(k) || [0, 0]; a[0] += bright(r.light); a[1]++; agg.set(k, a); }
+    let prev = null;
+    for (const k of [...agg.keys()].sort((a, b) => a - b)) {
+      if (prev !== null && k - prev > stepL) lpts.push({ x: prev + stepL, y: null });
+      lpts.push({ x: k + stepL / 2, y: +(agg.get(k)[0] / agg.get(k)[1]).toFixed(1) }); prev = k;
+    }
+  }
+  const firstL = lights.length ? lights[0].t : from;
+  drawLight(lpts, Math.max(from, firstL - (now - firstL) * 0.05), now);
+  if (lights.length) {
+    const v = lights.map(r => bright(r.light));
+    $('sLavg').textContent = Math.round(v.reduce((a, b) => a + b, 0) / v.length) + '%';
+    $('sLmax').textContent = Math.round(Math.max(...v)) + '%';
+    let sunMs = 0;
+    for (let i = 0; i < lights.length - 1; i++) if (bright(lights[i].light) >= VERY_BRIGHT) sunMs += Math.min(lights[i + 1].t - lights[i].t, MAX_GAP_MS);
+    $('sLsun').textContent = fmtMin(sunMs);
+  } else ['sLavg', 'sLmax', 'sLsun'].forEach(id => $(id).textContent = '–');
+
+  // ---- nodes table
+  const runsNodes = tunings(list);
+  const ids = [...new Set(runsNodes.map(r => r.node))].sort((a, b) => a - b);
+  $('nodes').innerHTML = ids.length ? ids.map(n => {
+    const mine = runsNodes.filter(r => r.node === n), last = mine[mine.length - 1];
+    const fresh = now - last.end < 10 * 60000;
+    return `<tr><td style="white-space:nowrap"><span class="nodeic">${n}</span><b>Node ${n}</b></td><td>${STRINGS[last.string].id} · ${ago(last.end)}</td>
+      <td class="num">${mine.length}</td><td class="num">${Math.round(100 * mine.filter(r => r.ok).length / mine.length)}%</td>
+      <td><span class="tag ${fresh ? 'good' : 'idle'}" style="margin:0">${fresh ? '● Active' : 'Idle'}</span></td></tr>`;
+  }).join('') : `<tr><td colspan="5" class="hint" style="margin:0">No tuning readings in this period. Pluck a string near a node to see it here.</td></tr>`;
+
+  renderAlerts({ now, latest, lastTemp, offSince, runsAll, todayMs, all });
+}
+
+function renderAlerts({ now, latest, lastTemp, offSince, runsAll, todayMs, all }) {
+  const a = [];
+  const add = (level, icon, title, text) => a.push({ level, icon, title, text });
+  if (lastError === 'channel') add('critical', '⛔', 'Channel not found', 'Check the Channel ID and Read API Key in ⚙ Settings.');
+  else if (lastError === 'network') add('serious', '📡', 'Cannot reach ThingSpeak', 'Check this computer\'s internet connection. The page keeps trying every 20 seconds.');
+  if (!lastError && !latest) add('info', 'ℹ', 'No data yet', 'Power on the gateway. Its first upload appears here within about 20 seconds.');
+  if (latest && now - latest.t >= OFFLINE_MS)
+    add('serious', '🔌', `Gateway offline since ${new Date(latest.t).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`,
+      'Check that the gateway has power and that the phone hotspot it uses is turned on.');
+  if (lastTemp) {
+    const t = lastTemp.temp;
+    if (t >= cfg.danger) add('critical', '🔥', `Too hot for your guitar: ${t.toFixed(1)} °C`, 'Move the guitar into its case or a cooler room now. Heat can soften the glue and bend the neck.');
+    else if (t > cfg.high) add('warning', '🌡', `Room is warm: ${t.toFixed(1)} °C`, `Keep the guitar out of direct sun and away from heaters. Comfortable is ${cfg.low}–${cfg.high} °C.`);
+    else if (t < cfg.low - 8) add('critical', '🥶', `Too cold for your guitar: ${t.toFixed(1)} °C`, 'Cold can crack the wood and finish. Let the guitar warm up slowly in its case before playing.');
+    else if (t < cfg.low) add('warning', '🌡', `Room is cool: ${t.toFixed(1)} °C`, 'Expect the strings to go sharp. Re-tune after the guitar warms up.');
+    if (latest && now - lastTemp.t > 5 * 60000 && now - latest.t < OFFLINE_MS)
+      add('warning', '🌡', 'Temperature sensor is not reporting', 'Check the DS18B20 temperature sensor wire on gateway pin 4.');
+  }
+  {
+    const recent = all.filter(r => r.light !== null && r.t > now - 30 * 60000);
+    if (latest && now - latest.t < OFFLINE_MS && recent.length >= 5 && recent.every(r => bright(r.light) >= VERY_BRIGHT) && !offSince)
+      add('warning', '☀', 'Very bright light on the guitar for 30 min or more', 'If sunlight is falling on the stand, move the guitar or close the curtain. Sun fades the finish and heats the wood.');
+  }
+  if (offSince && now - offSince > 2 * HOUR)
+    add('warning', '🎸', `Guitar off the stand for ${fmtMin(now - offSince)}`, 'If you have finished playing, put it back on the stand so it stays safe.');
+  const stale = STRINGS.map((s, i) => { const r = runsAll.filter(x => x.string === i).pop(); return [s.id, r ? r.end : null]; })
+    .filter(([, t]) => t === null || now - t > 7 * DAY).map(([id]) => id);
+  if (latest && stale.length && stale.length < 6) add('info', '🎵', `Not tuned for over a week: ${stale.join(', ')}`, 'Strings drift as the room changes. Give them a quick check next time you play.');
+  if (latest && !lastError && a.length === 0) add('good', '✓', 'Everything looks good', todayMs >= cfg.goal * 60000 ? 'The room is comfortable and you reached today\'s practice goal.' : 'The room is comfortable and all strings were tuned recently.');
+  const order = { critical: 0, serious: 1, warning: 2, info: 3, good: 4 };
+  a.sort((x, y) => order[x.level] - order[y.level]);
+  $('alerts').innerHTML = a.map(x => `<div class="alert ${x.level}" role="${x.level === 'critical' ? 'alert' : 'status'}"><div class="icon">${x.icon}</div><div><b>${x.title}</b><span>${x.text}</span></div></div>`).join('');
+  document.title = (a[0] && (a[0].level === 'critical' || a[0].level === 'serious') ? '⚠ ' : '') + 'TuneBot';
+}
+
+// ---------------------------------------------------------------- charts
+function baseOptions() {
+  Chart.defaults.color = css('--muted');
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  Chart.defaults.font.weight = 600;
+  return { responsive: true, maintainAspectRatio: false, animation: { duration: 500 },
+    interaction: { mode: 'index', intersect: false },
+    plugins: { legend: { display: false }, tooltip: {
+      backgroundColor: css('--card2'), titleColor: css('--text'), bodyColor: css('--text'), borderColor: css('--line'), borderWidth: 1,
+      padding: 10, cornerRadius: 10, displayColors: false, titleFont: { weight: 700 }, bodyFont: { weight: 600 } } } };
+}
+function vGradient(ctx, from, to) {
+  const { chart } = ctx; const a = chart.chartArea; if (!a) return from;
+  const g = chart.ctx.createLinearGradient(0, a.bottom, 0, a.top); g.addColorStop(0, from); g.addColorStop(1, to); return g;
+}
+// Draws shaded bands (temperature ranges) behind the data and a dashed labelled line (goal, danger) on top.
+const guides = {
+  id: 'guides',
+  beforeDatasetsDraw(chart, _, o) {
+    const { ctx, chartArea: a, scales: { y } } = chart;
+    ctx.save();
+    for (const b of o.bands || []) {
+      const top = y.getPixelForValue(Math.min(b.to, y.max)), bottom = y.getPixelForValue(Math.max(b.from, y.min));
+      if (bottom > top) { ctx.fillStyle = b.color; ctx.fillRect(a.left, top, a.right - a.left, bottom - top); }
+    }
+    ctx.restore();
+  },
+  afterDatasetsDraw(chart, _, o) {
+    const { ctx, chartArea: a, scales: { y } } = chart;
+    ctx.save();
+    for (const l of o.lines || []) {
+      const py = y.getPixelForValue(l.value); if (py < a.top || py > a.bottom) continue;
+      ctx.strokeStyle = l.color; ctx.setLineDash([5, 5]); ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(a.left, py); ctx.lineTo(a.right, py); ctx.stroke();
+      ctx.setLineDash([]); ctx.font = `700 11.5px ${Chart.defaults.font.family}`; ctx.textAlign = 'left';
+      const w = ctx.measureText(l.label).width + 12;          // label on a small pill so bars never hide it
+      ctx.fillStyle = css('--card'); ctx.beginPath(); ctx.roundRect(a.left + 4, py - 19, w, 17, 8); ctx.fill();
+      ctx.fillStyle = l.color; ctx.fillText(l.label, a.left + 10, py - 6);
+    }
+    ctx.restore();
+  },
+};
+
+function drawPractice(labels, mins, hourly, buckets) {
+  const goal = hourly ? null : cfg.goal;
+  const opts = baseOptions();
+  Object.assign(opts.plugins, {
+    guides: { lines: goal ? [{ value: goal, color: css('--muted'), label: `Goal ${goal} min` }] : [] },
+  });
+  opts.plugins.tooltip.callbacks = {
+    title: c => hourly ? c[0].label : new Date(buckets[c[0].dataIndex]).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }),
+    label: c => `${fmtMin(c.raw * 60000)} practised${goal && c.raw >= goal ? '  ✓ goal reached' : ''}`,
+  };
+  opts.scales = {
+    x: { grid: { display: false }, border: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: hourly ? 8 : 10 } },
+    y: { beginAtZero: true, suggestedMax: hourly ? 30 : (goal || 30) * 1.3, grid: { color: css('--line') }, border: { display: false },
+         ticks: { callback: v => v + ' min', maxTicksLimit: 5 } },
+  };
+  const p1 = css('--practice'), p2 = css('--practice2');
+  const data = { labels, datasets: [{ data: mins, borderRadius: 8, borderSkipped: false,
+    backgroundColor: ctx => (goal && mins[ctx.dataIndex] >= goal) ? vGradient(ctx, p1, p2) : vGradient(ctx, p1 + '66', p1 + 'aa'),
+    hoverBackgroundColor: ctx => vGradient(ctx, p1, p2), maxBarThickness: 30, categoryPercentage: .7 }] };
+  if (practiceChart) { practiceChart.data = data; practiceChart.options = opts; practiceChart.update(); }
+  else practiceChart = new Chart($('practiceChart'), { type: 'bar', data, options: opts, plugins: [guides] });
+}
+
+function drawTemp(points, from, to) {
+  const ys = points.filter(p => p.y !== null).map(p => p.y);
+  const lo = Math.min(cfg.low - 3, ...ys) - 1, hi = Math.max(cfg.danger + 2, ...ys) + 1;
+  const opts = baseOptions();
+  const span = to - from;
+  Object.assign(opts.plugins, {
+    guides: { bands: [
+      { from: -100, to: cfg.low - 8, color: css('--band-bad') },
+      { from: cfg.low - 8, to: cfg.low, color: css('--band-warn') },
+      { from: cfg.low, to: cfg.high, color: css('--band-good') },
+      { from: cfg.high, to: cfg.danger, color: css('--band-warn') },
+      { from: cfg.danger, to: 200, color: css('--band-bad') },
+    ], lines: [{ value: cfg.danger, color: css('--critical'), label: `Danger ${cfg.danger} °C` }] },
+  });
+  opts.plugins.tooltip.callbacks = {
+    title: c => new Date(c[0].raw.x).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
+    label: c => { const l = tempLevel(c.raw.y); return `${c.raw.y.toFixed(1)} °C · ${l === 'good' ? 'comfortable' : l === 'warning' ? 'not ideal' : 'risk of damage'}`; },
+  };
+  opts.scales = {
+    x: { type: 'linear', min: from, max: to, grid: { display: false }, border: { display: false },
+         ticks: { maxRotation: 0, maxTicksLimit: 7, callback: v => span <= DAY
+           ? new Date(v).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+           : new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) } },
+    y: { min: Math.floor(lo), max: Math.ceil(hi), grid: { color: css('--line') }, border: { display: false },
+         ticks: { callback: v => v + '°', maxTicksLimit: 6 } },
+  };
+  const c1 = css('--comfort');
+  const data = { datasets: [{ data: points, borderColor: c1, borderWidth: 2.5, pointRadius: 0, pointHoverRadius: 6,
+    pointHoverBackgroundColor: c1, pointHoverBorderColor: css('--card'), pointHoverBorderWidth: 3, tension: 0.35, spanGaps: false,
+    fill: 'start', backgroundColor: ctx => vGradient(ctx, c1 + '00', c1 + '55') }] };
+  if (tempChart) { tempChart.data = data; tempChart.options = opts; tempChart.update(); }
+  else tempChart = new Chart($('tempChart'), { type: 'line', data, options: opts, plugins: [guides] });
+}
+
+function drawLight(points, from, to) {
+  const opts = baseOptions(), span = to - from;
+  Object.assign(opts.plugins, { guides: { bands: [{ from: VERY_BRIGHT, to: 100, color: css('--band-warn') }] } });
+  opts.plugins.tooltip.callbacks = {
+    title: c => new Date(c[0].raw.x).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
+    label: c => `${Math.round(c.raw.y)}% · ${lightWord(c.raw.y)}`,
+  };
+  opts.scales = {
+    x: { type: 'linear', min: from, max: to, grid: { display: false }, border: { display: false },
+         ticks: { maxRotation: 0, maxTicksLimit: 7, callback: v => span <= DAY
+           ? new Date(v).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+           : new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) } },
+    y: { min: 0, max: 100, grid: { color: css('--line') }, border: { display: false }, ticks: { callback: v => v + '%', stepSize: 25 } },
+  };
+  const c1 = css('--light');
+  const data = { datasets: [{ data: points, borderColor: c1, borderWidth: 2.5, pointRadius: 0, pointHoverRadius: 6,
+    pointHoverBackgroundColor: c1, pointHoverBorderColor: css('--card'), pointHoverBorderWidth: 3, tension: 0.35, spanGaps: false,
+    fill: 'start', backgroundColor: ctx => vGradient(ctx, c1 + '00', c1 + '55') }] };
+  if (lightChart) { lightChart.data = data; lightChart.options = opts; lightChart.update(); }
+  else lightChart = new Chart($('lightChart'), { type: 'line', data, options: opts, plugins: [guides] });
+}
+
+// ---------------------------------------------------------------- page wiring
+function showSetup(show) {
+  $('setup').classList.toggle('hidden', !show);
+  $('dash').classList.toggle('hidden', show);
+  $('cfgChannel').value = cfg.demo ? '' : (cfg.channel || '');
+  $('cfgKey').value = cfg.demo ? '' : (cfg.key || '');
+  $('cfgGoal').value = cfg.goal; $('cfgLow').value = cfg.low; $('cfgHigh').value = cfg.high; $('cfgDanger').value = cfg.danger;
+  $('cancelBtn').classList.toggle('hidden', !(cfg.channel || cfg.demo));
+  $('setupError').textContent = '';
+}
+function readLimits() {
+  cfg.goal = Math.max(1, +$('cfgGoal').value || 30);
+  cfg.low = +$('cfgLow').value; cfg.high = +$('cfgHigh').value; cfg.danger = +$('cfgDanger').value;
+  if (!(cfg.low < cfg.high && cfg.high < cfg.danger)) { $('setupError').textContent = 'Temperatures must go up from left to right.'; return false; }
+  return true;
+}
+async function start() {
+  localStorage.setItem('tunebot', JSON.stringify(cfg));
+  showSetup(false);
+  $('demoBanner').classList.toggle('hidden', !cfg.demo);
+  await load(); render();
+}
+$('saveBtn').onclick = () => {
+  if (!readLimits()) return;
+  const ch = $('cfgChannel').value.trim();
+  if (!/^\d+$/.test(ch)) { $('setupError').textContent = 'The Channel ID is a number, for example 2712345.'; return; }
+  const changed = ch !== cfg.channel || $('cfgKey').value.trim() !== cfg.key || cfg.demo;
+  cfg.channel = ch; cfg.key = $('cfgKey').value.trim(); cfg.demo = false;
+  if (changed) { rows = new Map(); loadedFrom = null; }
+  start();
+};
+$('demoBtn').onclick = () => { if (!readLimits()) return; if (!cfg.demo) { rows = new Map(); loadedFrom = null; } cfg.demo = true; start(); };
+$('cancelBtn').onclick = () => showSetup(false);
+$('settingsBtn').onclick = () => showSetup(true);
+$('range').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  [...$('range').children].forEach(x => x.classList.toggle('on', x === b));
+  rangeDays = +b.dataset.days; render(); await load(); render();
+};
+$('nodeSel').onchange = e => { nodeFilter = e.target.value; render(); };
+
+// Theme: Auto (follow the computer), Light or Dark. Saved in this browser.
+const THEMES = { auto: '🌓 Auto', light: '☀ Light', dark: '🌙 Dark' };
+function applyTheme(t) {
+  if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  $('themeBtn').textContent = THEMES[t];
+  localStorage.setItem('tunebot-theme', t);
+  practiceChart?.destroy(); tempChart?.destroy(); lightChart?.destroy(); practiceChart = tempChart = lightChart = null;   // charts pick up the new colours
+  if (!$('dash').classList.contains('hidden')) render();
+}
+$('themeBtn').onclick = () => { const k = Object.keys(THEMES); applyTheme(k[(k.indexOf(localStorage.getItem('tunebot-theme') || 'auto') + 1) % 3]); };
+applyTheme(localStorage.getItem('tunebot-theme') || 'auto');
+window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => applyTheme(localStorage.getItem('tunebot-theme') || 'auto'));
+
+if (cfg.channel || cfg.demo) start(); else showSetup(true);
+setInterval(async () => { if (!$('dash').classList.contains('hidden')) { await load(); render(); } }, REFRESH_MS);
+</script>
+</body>
 </html>

@@ -69,8 +69,10 @@ void thingspeak_upload(const room_t *room, const tunebot_packet_t *tuning)
 {
     char url[320];
     int len = snprintf(url, sizeof url,
-                       THINGSPEAK_URL "?api_key=%s&" FIELD_DISTANCE "=%.1f&" FIELD_LIGHT "=%d&" FIELD_ON_STAND "=%d",
-                       THINGSPEAK_WRITE_KEY, room->distance_cm, room->light, room->on_stand);
+                       THINGSPEAK_URL "?api_key=%s&" FIELD_DISTANCE "=%.1f&" FIELD_ON_STAND "=%d",
+                       THINGSPEAK_WRITE_KEY, room->distance_cm, room->on_stand);
+    if (room->light >= 0)
+        len += snprintf(url + len, sizeof url - len, "&" FIELD_LIGHT "=%.3f", room->light); // 0.000 dark .. 1.000 bright
     if (room->temp_ok)
         len += snprintf(url + len, sizeof url - len, "&" FIELD_TEMP "=%.2f", room->temp_c);
     if (tuning)

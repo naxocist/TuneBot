@@ -35,9 +35,9 @@ enum
 #define STACK_SIZE 4096
 
 #define IN_TUNE_CENTS 2.0f
-#define PLUCK_MIN_RMS 3.0f
-#define PLUCK_OVER_NOISE 1.6f   // a new pluck: this many times the quiet level
-#define RING_OVER_NOISE 1.2f    // keep listening while the note rings down to this
+#define PLUCK_MIN_RMS 2.0f
+#define PLUCK_OVER_NOISE 1.4f   // a new pluck: this many times the quiet level
+#define RING_OVER_NOISE 1.1f    // keep listening while the note rings down to this
 #define RING_HOLD_US 2000000    // how long after a pluck the ringing note is still analysed
 #define NOISE_FLOOR_RISE 1.003f // quiet level creeps up slowly so a ringing note is not mistaken for noise
 #define AGREE_CENTS 30.0f       // two frames in a row must agree before a reading is reported

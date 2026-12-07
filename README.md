@@ -210,7 +210,7 @@ payload of a different size.
    | ------ | ------------------- | ---------------------- |
    | field1 | Temperature (°C)    | DS18B20 read succeeded |
    | field2 | Distance (cm)       | Always                 |
-   | field3 | Light (raw ADC)     | Always                 |
+   | field3 | Light 0–1 (0 = dark, 1 = bright) | Read succeeded |
    | field4 | On stand (0/1)      | Always                 |
    | field5 | Pitch (Hz)          | New tuning reading     |
    | field6 | Cents off           | New tuning reading     |

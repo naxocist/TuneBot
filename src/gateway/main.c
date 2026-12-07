@@ -122,12 +122,14 @@ static void sensor_task(void *arg)
         check_stand(&room);
         room.on_stand = guitar_on_stand();
 
-        char temperature[32] = "temperature read error", distance[32] = "distance out of range";
+        char temperature[32] = "temperature read error", distance[32] = "distance out of range", light[24] = "light read error";
         if (room.temp_ok)
             snprintf(temperature, sizeof temperature, "temperature %.1f C", room.temp_c);
         if (room.distance_cm >= 0)
             snprintf(distance, sizeof distance, "distance %.1f cm", room.distance_cm);
-        printf("[room]   %s | %s | light level %d (raw ADC) | guitar %s\n", temperature, distance, room.light,
+        if (room.light >= 0)
+            snprintf(light, sizeof light, "light %.0f%%", room.light * 100);
+        printf("[room]   %s | %s | %s | guitar %s\n", temperature, distance, light,
                room.on_stand ? "on stand" : "off stand");
         xQueueOverwrite(latest_room, &room);
         vTaskDelay(pdMS_TO_TICKS(SENSOR_PAUSE_MS));
