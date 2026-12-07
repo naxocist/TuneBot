@@ -4,6 +4,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
+#include "freertos/event_groups.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "packet.h"
@@ -179,6 +180,12 @@ static bool count_packet(node_link_t *link, const tunebot_packet_t *packet)
     return true;
 }
 
+// Set by the tuning task for every node packet (heartbeats included), read and cleared by the
+// upload task, so "moving" covers the whole 20 s period instead of the one reading that is uploaded.
+static EventGroupHandle_t node_activity;
+#define NODE_HEARD BIT0
+#define NODE_MOVED BIT1
+
 static void tuning_task(void *arg)
 {
     static node_link_t nodes[MAX_NODES];
@@ -199,6 +206,7 @@ static void tuning_task(void *arg)
         node_link_t *link = &nodes[packet.node_id];
         if (!count_packet(link, &packet))
             continue;
+        xEventGroupSetBits(node_activity, packet.moving ? NODE_HEARD | NODE_MOVED : NODE_HEARD);
 
         if (packet.state == ST_NO_SIGNAL || packet.string_index >= NUM_STRINGS)
             continue;
@@ -236,6 +244,9 @@ static void upload_task(void *arg)
         reading_t reading = {.taken_us = esp_timer_get_time()};
         if (xQueuePeek(latest_room, &reading.room, 0) == pdTRUE)
         {
+            EventBits_t activity = xEventGroupClearBits(node_activity, NODE_HEARD | NODE_MOVED); // returns the bits before clearing
+            reading.node_heard = activity & NODE_HEARD;
+            reading.moved = activity & NODE_MOVED;
             reading.has_tuning = xQueueReceive(latest_tuning, &reading.tuning, 0) == pdTRUE;
             if (!backlog_push(&reading))
                 ESP_LOGW(TAG, "buffer full, the oldest reading was dropped");
@@ -278,6 +289,7 @@ void app_main(void)
     latest_tuning = xQueueCreate(1, sizeof(tunebot_packet_t));
     packet_queue = xQueueCreate(16, sizeof(node_message_t));
     alert_queue = xQueueCreate(8, sizeof(alert_t));
+    node_activity = xEventGroupCreate();
 
     room_sensors_init();
     network_start(packet_queue);

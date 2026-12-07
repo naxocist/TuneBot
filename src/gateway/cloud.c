@@ -80,14 +80,16 @@ static int reading_json(char *out, size_t size, const reading_t *r, time_t now, 
 
     int len = snprintf(out, size, "{\"created_at\":\"%s\",\"" FIELD_DISTANCE "\":%.1f,\"" FIELD_ON_STAND "\":%d",
                        created_at, r->room.distance_cm, r->room.on_stand);
+    if (r->node_heard)
+        len += snprintf(out + len, size - len, ",\"" FIELD_MOVING "\":%d", r->moved);
     if (r->room.light >= 0)
         len += snprintf(out + len, size - len, ",\"" FIELD_LIGHT "\":%.3f", r->room.light); // 0.000 dark .. 1.000 bright
     if (r->room.temp_ok)
         len += snprintf(out + len, size - len, ",\"" FIELD_TEMP "\":%.2f", r->room.temp_c);
     if (r->has_tuning)
         len += snprintf(out + len, size - len,
-                        ",\"" FIELD_HZ "\":%.2f,\"" FIELD_CENTS "\":%.1f,\"" FIELD_STRING "\":%d,\"" FIELD_MOVING "\":%d,\"status\":\"node_%d\"",
-                        r->tuning.hz, r->tuning.cents, r->tuning.string_index, r->tuning.moving, r->tuning.node_id); // status names the sending node for the dashboard
+                        ",\"" FIELD_HZ "\":%.2f,\"" FIELD_CENTS "\":%.1f,\"" FIELD_STRING "\":%d,\"status\":\"node_%d\"",
+                        r->tuning.hz, r->tuning.cents, r->tuning.string_index, r->tuning.node_id); // status names the sending node for the dashboard
     len += snprintf(out + len, size - len, "}");
     return len;
 }
