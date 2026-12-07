@@ -1,6 +1,5 @@
 #include <stdio.h>
 #include <math.h>
-#include <stdlib.h>
 #include <stdbool.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -10,6 +9,7 @@
 #include "esp_log.h"
 #include "audio.h"
 #include "yin.h"
+#include "dsp.h"
 #include "tuning.h"
 #include "mpu6050.h"
 #include "espnow_link.h"
@@ -36,39 +36,34 @@ enum
 
 #define IN_TUNE_CENTS 2.0f
 #define PLUCK_MIN_RMS 3.0f
-#define PLUCK_OVER_NOISE 2.0f
-#define NOISE_FLOOR_RISE 1.01f
+#define PLUCK_OVER_NOISE 1.6f   // a new pluck: this many times the quiet level
+#define RING_OVER_NOISE 1.2f    // keep listening while the note rings down to this
+#define RING_HOLD_US 2000000    // how long after a pluck the ringing note is still analysed
+#define NOISE_FLOOR_RISE 1.003f // quiet level creeps up slowly so a ringing note is not mistaken for noise
+#define AGREE_CENTS 30.0f       // two frames in a row must agree before a reading is reported
 
 // Motion: every GY-521 has its own gyro zero offset (often several degrees/s, up to 20 degrees/s)
 // and accelerometer offset (tens of milli-g), so raw readings never look "still". Measure the
 // offsets at boot and judge motion by the change from them.
-#define SHAKE_GYRO_DPS 8.0f         // rotation above the measured gyro offset
-#define SHAKE_ACCEL_G 0.06f         // change of the acceleration vector from its recent average
-#define SHAKE_SAMPLES_NEEDED 3      // in a row, so one noisy sample is not "moving"
-#define CALIBRATION_SAMPLES 100     // 2 s at one sample every 20 ms
+#define SHAKE_GYRO_DPS 8.0f     // rotation above the measured gyro offset
+#define SHAKE_ACCEL_G 0.06f     // change of the acceleration vector from its recent average
+#define SHAKE_SAMPLES_NEEDED 3  // in a row, so one noisy sample is not "moving"
+#define CALIBRATION_SAMPLES 100 // 2 s at one sample every 20 ms
 #define CALIBRATION_MAX_SPREAD_DPS 4.0f
 #define CALIBRATION_ATTEMPTS 5
-#define GRAVITY_FOLLOW 0.02f        // accelerometer average follows slow tilt in about 1 s
-#define GYRO_OFFSET_FOLLOW 0.002f   // gyro offset follows temperature drift while still
+#define GRAVITY_FOLLOW 0.02f      // accelerometer average follows slow tilt in about 1 s
+#define GYRO_OFFSET_FOLLOW 0.002f // gyro offset follows temperature drift while still
 #define MOVING_HOLD_US 1500000
 #define MOTION_PERIOD_MS 20
 
 #define HEARTBEAT_MS 1000
-#define NO_AI_GUESS 255
 
 #define GUITAR_MOVING BIT0
 
 #define STATUS_PERIOD_MS 1000
 
 #define CONTROL_PERIOD_MS 20
-#define COUNTS_PER_CENT 0.5f // calibrate: encoder edges per cent of pitch
-#define MAX_STEP_COUNTS 150
-#define DEADBAND_COUNTS 3
-#define MOTOR_DUTY 100 // a tuning peg needs full torque
-#define STALL_US 3000000
-#define SETTLE_US 500000
 #define MAX_CENTS 600.0f
-#define CONFIRM_CENTS 10.0f
 #define US_PER_SECOND 1000000.0f
 
 typedef struct
@@ -91,8 +86,8 @@ typedef struct
     tunebot_packet_t reading;
     int64_t reading_us;
     bool mpu_found, mpu_ok;
-    float rotation_peak_dps;    // largest rotation since the last status line, offset removed
-    float accel_change_peak_g;  // largest acceleration change since the last status line
+    float rotation_peak_dps;   // largest rotation since the last status line, offset removed
+    float accel_change_peak_g; // largest acceleration change since the last status line
 } node_status_t;
 
 static node_status_t status;
@@ -112,10 +107,19 @@ static void audio_task(void *arg)
 
 static float noise_floor = PLUCK_MIN_RMS;
 
-static bool is_pluck(float rms)
+static int64_t ring_until_us;
+
+// True on a new pluck, and afterwards while the note is still ringing
+static bool should_listen(float rms)
 {
     noise_floor = rms < noise_floor ? rms : noise_floor * NOISE_FLOOR_RISE;
-    return rms >= fmaxf(noise_floor * PLUCK_OVER_NOISE, PLUCK_MIN_RMS);
+    int64_t now = esp_timer_get_time();
+    if (rms >= fmaxf(noise_floor * PLUCK_OVER_NOISE, PLUCK_MIN_RMS))
+    {
+        ring_until_us = now + RING_HOLD_US;
+        return true;
+    }
+    return now < ring_until_us && rms >= fmaxf(noise_floor * RING_OVER_NOISE, PLUCK_MIN_RMS);
 }
 
 static uint8_t tuning_state(float cents)
@@ -142,7 +146,6 @@ static tunebot_packet_t reading_for(float hz)
         .state = tuning_state(cents),
         .hz = hz,
         .cents = cents,
-        .ai_string = NO_AI_GUESS,
     };
 }
 
@@ -150,12 +153,13 @@ static void tuner_task(void *arg)
 {
     static audio_frame_t frame;
     static float signal[FRAME_LEN];
+    float last_hz = 0.0f;
     while (1)
     {
         xQueueReceive(frame_queue, &frame, portMAX_DELAY);
-        bandpass_frame(frame.samples, signal, FRAME_LEN);
-        float rms = frame_rms(signal, FRAME_LEN);
-        bool pluck = is_pluck(rms);
+        dsp_clean(frame.samples, signal, FRAME_LEN);
+        float rms = dsp_level(signal, FRAME_LEN);
+        bool listening = should_listen(rms);
         float average = frame_average(frame.samples);
 
         taskENTER_CRITICAL(&status_lock);
@@ -165,11 +169,23 @@ static void tuner_task(void *arg)
         status.frames++;
         taskEXIT_CRITICAL(&status_lock);
 
-        if (!pluck)
+        if (!listening)
+        {
+            last_hz = 0.0f;
             continue;
+        }
 
-        float hz = yin_pitch_hz(signal, FRAME_LEN, TRUE_SAMPLE_RATE, GUITAR_FMIN, GUITAR_FMAX, YIN_THRESHOLD);
+        float hz = yin_pitch_hz(signal, FRAME_LEN, TRUE_SAMPLE_RATE, GUITAR_FMIN, GUITAR_FMAX);
         if (hz == NO_PITCH)
+        {
+            last_hz = 0.0f;
+            continue;
+        }
+
+        // A single frame can be a knock or a burst of electrical noise: report only when two frames agree
+        bool agrees = last_hz > 0.0f && fabsf(cents_off(hz, last_hz)) <= AGREE_CENTS;
+        last_hz = hz;
+        if (!agrees)
             continue;
 
         tunebot_packet_t reading = reading_for(hz);
@@ -279,20 +295,49 @@ static void motion_task(void *arg)
     }
 }
 
-static const char *tuning_words(const tunebot_packet_t *p, char *text, size_t size)
+#define CHROMATIC -1
+
+static volatile int tune_mode = CHROMATIC;
+
+static float string_cents(float hz, int string)
 {
-    if (p->state == ST_IN_TUNE)
-        snprintf(text, size, "in tune (%+.1f cents)", p->cents);
+    float cents = cents_off(hz, GUITAR_STRINGS[string].freq);
+    if (fabsf(cents - 1200.0f) < 100.0f)
+        cents -= 1200.0f;
+    return cents;
+}
+
+static const char *tuning_words(float cents, char *text, size_t size)
+{
+    if (fabsf(cents) <= IN_TUNE_CENTS)
+        snprintf(text, size, "in tune (%+.1f cents)", cents);
     else
-        snprintf(text, size, "%.1f cents %s", fabsf(p->cents), p->cents < 0 ? "flat" : "sharp");
+        snprintf(text, size, "%.1f cents %s", fabsf(cents), cents < 0 ? "flat" : "sharp");
     return text;
 }
 
-static void print_reading(const tunebot_packet_t *p)
+static const char *mode_words(int mode, char *text, size_t size)
 {
-    char state[32];
-    printf("[pitch]  string %s, %.2f Hz, %s%s\n", GUITAR_STRINGS[p->string_index].name, p->hz,
-           tuning_words(p, state, sizeof state), p->moving ? ", guitar moving" : "");
+    if (mode == CHROMATIC)
+        snprintf(text, size, "chromatic");
+    else
+        snprintf(text, size, "string %s", GUITAR_STRINGS[mode].name);
+    return text;
+}
+
+static void print_reading(const tunebot_packet_t *p, int mode)
+{
+    char words[32];
+    const char *moving = p->moving ? ", guitar moving" : "";
+    if (mode == CHROMATIC)
+    {
+        char note[8];
+        float cents = nearest_note(p->hz, note, sizeof note);
+        printf("[pitch]  note %s, %.2f Hz, %s%s\n", note, p->hz, tuning_words(cents, words, sizeof words), moving);
+    }
+    else
+        printf("[pitch]  string %s, %.2f Hz, %s%s\n", GUITAR_STRINGS[p->string_index].name, p->hz,
+               tuning_words(p->cents, words, sizeof words), moving);
 }
 
 static void radio_task(void *arg)
@@ -302,20 +347,21 @@ static void radio_task(void *arg)
         tunebot_packet_t packet;
         bool heard = xQueueReceive(reading_queue, &packet, pdMS_TO_TICKS(HEARTBEAT_MS)) == pdTRUE;
         if (!heard)
-            packet = (tunebot_packet_t){.state = ST_NO_SIGNAL, .ai_string = NO_AI_GUESS};
+            packet = (tunebot_packet_t){.state = ST_NO_SIGNAL};
 
+        int mode = tune_mode;
+        if (heard && mode != CHROMATIC)
+        {
+            packet.string_index = mode;
+            packet.cents = string_cents(packet.hz, mode);
+            packet.state = tuning_state(packet.cents);
+        }
         packet.moving = (xEventGroupGetBits(guitar_events) & GUITAR_MOVING) != 0;
         espnow_link_send(&packet);
 
         if (heard)
-            print_reading(&packet);
+            print_reading(&packet, mode);
     }
-}
-
-static int clamp(int x, int lo, int hi)
-{
-    return x < lo ? lo : x > hi ? hi
-                                : x;
 }
 
 static void beep(int ms)
@@ -333,26 +379,6 @@ static bool button_clicked(void)
     bool clicked = in.button_pressed && !last;
     last = in.button_pressed;
     return clicked;
-}
-
-// Turn the peg by `counts` encoder edges. False if the motor stalls.
-static bool rotate(int32_t counts)
-{
-    int32_t start_count = panel_encoder_count(), target = start_count + counts;
-    int64_t start = esp_timer_get_time();
-    bool reached = false;
-    while (!reached && esp_timer_get_time() - start < STALL_US)
-    {
-        int32_t error = target - panel_encoder_count();
-        reached = abs(error) <= DEADBAND_COUNTS;
-        panel_set_motor(reached ? 0 : error > 0 ? MOTOR_DUTY
-                                                : -MOTOR_DUTY);
-        vTaskDelay(1);
-    }
-    panel_set_motor(0);
-    printf("[motor]  asked to turn %ld steps, turned %ld steps%s\n", (long)counts,
-           (long)(panel_encoder_count() - start_count), reached ? "" : ", stalled after 3 s");
-    return reached;
 }
 
 static int64_t latest_reading(tunebot_packet_t *reading)
@@ -373,51 +399,33 @@ static void beeps(int n)
     }
 }
 
-// Button: pick the string to tune (off, E2 ... E4, off).
-// With a string picked, two agreeing readings turn the peg toward that string's pitch.
+// Button: chromatic, then E2 ... E4, then chromatic again.
 static void control_task(void *arg)
 {
-    int string = -1;
     int64_t after = 0;
-    float last_cents = NAN;
     while (1)
     {
         if (button_clicked())
         {
-            string = string == NUM_STRINGS - 1 ? -1 : string + 1;
-            string < 0 ? beep(600) : beeps(string + 1);
-            if (string < 0)
-                printf("[tune]   tuning off\n");
+            int next = tune_mode == NUM_STRINGS - 1 ? CHROMATIC : tune_mode + 1;
+            tune_mode = next;
+            next == CHROMATIC ? beep(600) : beeps(next + 1);
+            if (next == CHROMATIC)
+                printf("[tune]   chromatic mode\n");
             else
-                printf("[tune]   target string %s\n", GUITAR_STRINGS[string].name);
+                printf("[tune]   string mode, target %s\n", GUITAR_STRINGS[next].name);
             after = esp_timer_get_time();
-            last_cents = NAN;
         }
 
         tunebot_packet_t r;
         if (latest_reading(&r) > after)
         {
             after = esp_timer_get_time();
-            float cents = r.cents;
-            if (string >= 0)
-            {
-                cents = cents_off(r.hz, GUITAR_STRINGS[string].freq);
-                if (fabsf(cents - 1200.0f) < 100.0f)
-                    cents -= 1200.0f; // YIN locked one octave high
-            }
+            int mode = tune_mode;
+            char note[8];
+            float cents = mode == CHROMATIC ? nearest_note(r.hz, note, sizeof note) : string_cents(r.hz, mode);
             if (fabsf(cents) < MAX_CENTS) // further off = another string or a harmonic
-            {
                 panel_set_led(cents<-IN_TUNE_CENTS, fabsf(cents) <= IN_TUNE_CENTS, cents> IN_TUNE_CENTS);
-                bool confirmed = fabsf(cents - last_cents) < CONFIRM_CENTS; // false while last_cents is NAN
-                float average = (cents + last_cents) / 2;
-                last_cents = cents;
-                if (string >= 0 && confirmed && fabsf(average) > IN_TUNE_CENTS)
-                {
-                    rotate(clamp(-average * COUNTS_PER_CENT, -MAX_STEP_COUNTS, MAX_STEP_COUNTS));
-                    last_cents = NAN;
-                    after = esp_timer_get_time() + SETTLE_US; // skip readings taken while the peg moved
-                }
-            }
         }
         vTaskDelay(pdMS_TO_TICKS(CONTROL_PERIOD_MS));
     }
@@ -426,23 +434,22 @@ static void control_task(void *arg)
 static void print_status(const node_status_t *s, float frames_per_s, bool moving)
 {
     panel_inputs_t in;
-    panel_outputs_t out;
     panel_read_inputs(&in);
-    panel_read_outputs(&out);
     uint32_t sent, failed;
     espnow_link_counts(&sent, &failed);
 
     char dropped[32] = "";
+    char mode_text[16];
     if (frames_dropped > 0)
         snprintf(dropped, sizeof dropped, ", dropped frames %lu", (unsigned long)frames_dropped);
     const char *motion = !s->mpu_found ? "not found" : s->mpu_ok ? "ok"
                                                                  : "read error";
 
     printf("[status] uptime %.0f s | piezo level %.0f (raw ADC, expect 1300-1400), signal %.1f, noise floor %.1f, "
-           "%.1f frames/s%s | motion sensor %s, guitar %s (peak rotation %.1f degrees/s, peak acceleration change %.3f g) | btn %s | encoder %ld steps | motor %d %% | "
+           "%.1f frames/s%s | motion sensor %s, guitar %s (peak rotation %.1f degrees/s, peak acceleration change %.3f g) | mode %s | btn %s | "
            "ESP-NOW sent %lu, failed %lu\n",
            esp_timer_get_time() / US_PER_SECOND, s->piezo_avg, s->piezo_rms, s->noise_floor, frames_per_s, dropped, motion,
-           moving ? "moving" : "still", s->rotation_peak_dps, s->accel_change_peak_g, in.button_pressed ? "pressed" : "released", (long)in.encoder_count, out.motor,
+           moving ? "moving" : "still", s->rotation_peak_dps, s->accel_change_peak_g, mode_words(tune_mode, mode_text, sizeof mode_text), in.button_pressed ? "pressed" : "released",
            (unsigned long)sent, (unsigned long)failed);
 }
 
@@ -468,29 +475,7 @@ static void status_task(void *arg)
     }
 }
 
-#define MOTOR_SPIN_TEST 0 // 1 = only spin the N20 forever
-#if MOTOR_SPIN_TEST
-#include "driver/gpio.h"
-static void motor_spin_test(void)
-{
-    const gpio_num_t pins[] = {GPIO_NUM_25, GPIO_NUM_26, GPIO_NUM_14}; // PWMA, AIN1, AIN2
-    for (int i = 0; i < 3; i++)
-    {
-        gpio_reset_pin(pins[i]);
-        gpio_set_direction(pins[i], GPIO_MODE_OUTPUT);
-    }
-    gpio_set_level(GPIO_NUM_25, 1);
-    gpio_set_level(GPIO_NUM_26, 1);
-    gpio_set_level(GPIO_NUM_14, 0);
-    while (1)
-    {
-        printf("[spin]   motor test: PWMA high, AIN1 high, AIN2 low, encoder %ld steps\n", (long)panel_encoder_count());
-        vTaskDelay(pdMS_TO_TICKS(500));
-    }
-}
-#endif
-
-#define PIEZO_RAW_TEST 1 // 1 = only print raw piezo ADC (min / max / swing), no filtering
+#define PIEZO_RAW_TEST 0 // 1 = only print raw piezo ADC (min / max / swing), no filtering
 #if PIEZO_RAW_TEST
 static void piezo_raw_test(void)
 {
@@ -520,16 +505,13 @@ void app_main(void)
     reading_queue = xQueueCreate(4, sizeof(tunebot_packet_t));
     guitar_events = xEventGroupCreate();
 
-    panel_init(); // first: holds the motor driver off
-#if MOTOR_SPIN_TEST
-    motor_spin_test();
-#endif
+    panel_init();
     espnow_link_init();
     audio_init();
 #if PIEZO_RAW_TEST
     piezo_raw_test();
 #endif
-    bandpass_init(TRUE_SAMPLE_RATE);
+    dsp_init(TRUE_SAMPLE_RATE);
 
     xTaskCreatePinnedToCore(audio_task, "audio", STACK_SIZE, NULL, PRIO_AUDIO, NULL, DSP_CORE);
     xTaskCreatePinnedToCore(tuner_task, "tuner", STACK_SIZE, NULL, PRIO_TUNER, NULL, DSP_CORE);

@@ -31,6 +31,7 @@ elseif(TUNEBOT_APP STREQUAL "sensor-node")
         "sensor-node/main.c"
         "sensor-node/audio.c"
         "sensor-node/yin.c"
+        "sensor-node/dsp.c"
         "sensor-node/tuning.c"
         "sensor-node/mpu6050.c"
         "sensor-node/panel.c"
@@ -38,7 +39,7 @@ elseif(TUNEBOT_APP STREQUAL "sensor-node")
     set(tunebot_include_dirs
         "." "shared" "sensor-node")
     set(tunebot_requires
-        driver esp_driver_gpio esp_driver_ledc esp_adc esp_timer esp_wifi esp_netif esp_event nvs_flash)
+        driver esp_driver_gpio esp_adc esp_timer esp_wifi esp_netif esp_event nvs_flash)
 else()
     message(FATAL_ERROR
         "Unknown TUNEBOT_APP='${TUNEBOT_APP}' (expected 'gateway' or 'sensor-node')")

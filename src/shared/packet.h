@@ -11,10 +11,8 @@ typedef struct __attribute__((packed)) {
     float    hz;
     float    cents;
     uint8_t  moving;        /* 1 if the MPU6050 sees the guitar moving */
-    uint8_t  ai_string;     /* 0-5, 255 = not a string / no AI yet */
-    uint8_t  ai_conf;       /* 0-100 % */
 } tunebot_packet_t;
 
-_Static_assert(sizeof(tunebot_packet_t) == 18, "packet must stay 18 bytes");
+_Static_assert(sizeof(tunebot_packet_t) == 16, "packet must stay 16 bytes");
 
 enum { ST_NO_SIGNAL = 0, ST_FLAT = 1, ST_SHARP = 2, ST_IN_TUNE = 3 };
