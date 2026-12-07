@@ -1,6 +1,5 @@
-# Two 1.875 MB OTA app slots (see partitions.csv); the ESP32 DevKit has 4 MB of flash.
-CONFIG_PARTITION_TABLE_CUSTOM=y
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# ESP-IDF's built-in "two large OTA" table: two 1700 KB app slots for over-the-air updates (4 MB flash).
+CONFIG_PARTITION_TABLE_TWO_OTA_LARGE=y
 # CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE is not set
 
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y

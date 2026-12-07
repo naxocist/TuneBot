@@ -224,8 +224,8 @@ payload of a different size.
 
 6. **OTA updates** (`ota.c`). An HTTP server accepts a new firmware image at
    `POST http://<gateway-ip>/update` with the `X-OTA-Token` header. The image is
-   streamed into the spare app partition (`ota_0` / `ota_1` in
-   `partitions.csv`), marked bootable, and the board reboots into it. A bad
+   streamed into the spare app partition (`ota_0` / `ota_1` of
+   ESP-IDF's built-in "two large OTA" partition table), marked bootable, and the board reboots into it. A bad
    token, interrupted upload or invalid image leaves the running firmware
    untouched.
 
@@ -283,5 +283,6 @@ curl -X POST --data-binary @.pio/build/gateway/firmware.bin \
      -H "X-OTA-Token: <your OTA_TOKEN>" http://<gateway-ip>/update
 ```
 
-`sdkconfig.defaults` and `partitions.csv` set up 4 MB flash with two 1.875 MB
-app slots; keep them in sync.
+`sdkconfig.defaults` sets up 4 MB flash with ESP-IDF's built-in "two large OTA"
+partition table (two 1700 KB app slots). After changing it, delete the generated
+`sdkconfig.gateway` / `sdkconfig.sensor-node` and flash once over USB.
