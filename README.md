@@ -209,13 +209,13 @@ payload of a different size.
    | Field  | Value               | Sent when              |
    | ------ | ------------------- | ---------------------- |
    | field1 | Temperature (°C)    | DS18B20 read succeeded |
-   | field2 | Distance (cm)       | Always                 |
+   | field2 | Distance (cm)       | Sensor in range        |
    | field3 | Light 0–1 (0 = dark, 1 = bright) | Read succeeded |
    | field4 | On stand (0/1)      | Always                 |
    | field5 | Pitch (Hz)          | New tuning reading     |
    | field6 | Cents off           | New tuning reading     |
-   | field7 | String index (0–5)  | New tuning reading     |
-   | field8 | Guitar moving (0/1) | New tuning reading     |
+   | field7 | String 0–5: 0 E2, 1 A2, 2 D3, 3 G3, 4 B3, 5 E4 | New tuning reading |
+   | field8 | Guitar moved in the last 20 s (0/1) | Node heard in that period |
    | status | `node_N` (sender)   | New tuning reading     |
 
    The web dashboard in `dashboard/index.html` reads this channel. Open the file

@@ -78,8 +78,9 @@ static int reading_json(char *out, size_t size, const reading_t *r, time_t now, 
     char created_at[32];
     strftime(created_at, sizeof created_at, "%Y-%m-%dT%H:%M:%SZ", &utc);
 
-    int len = snprintf(out, size, "{\"created_at\":\"%s\",\"" FIELD_DISTANCE "\":%.1f,\"" FIELD_ON_STAND "\":%d",
-                       created_at, r->room.distance_cm, r->room.on_stand);
+    int len = snprintf(out, size, "{\"created_at\":\"%s\",\"" FIELD_ON_STAND "\":%d", created_at, r->room.on_stand);
+    if (r->room.distance_cm >= 0) // out of range is left empty instead of charting -1
+        len += snprintf(out + len, size - len, ",\"" FIELD_DISTANCE "\":%.1f", r->room.distance_cm);
     if (r->node_heard)
         len += snprintf(out + len, size - len, ",\"" FIELD_MOVING "\":%d", r->moved);
     if (r->room.light >= 0)
